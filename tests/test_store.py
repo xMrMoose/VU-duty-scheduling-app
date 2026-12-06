@@ -225,3 +225,73 @@ def test_run_keeps_locks_and_blocks(store):
     assert d["inp"].locked == {(keep, d1)} and d["inp"].blocked == {(drop, d2)}
     store.publish(d)                                     # a run with locks publishes like any other
     assert keep in reopen(store).published(gc, "2026-11")["result"]["assignments"][d1]
+
+
+def test_starting_point_from_nights_worked(store):
+    """A staff that starts using the app in January: the GRD enters nights worked so far, and January starts from
+    each RA's nights minus the staff average."""
+    gc = store.team(GC)
+    roster = store.roster(gc)                             # Ana Brooke Chris Diego Emma Finn
+    assert store.counts_so_far(gc, "2027-01") == {r: {"weekday": 0, "weekend": 0} for r in roster}
+    counts = {r: {"weekday": 12 + i % 3, "weekend": 6 + (i == 0)} for i, r in enumerate(roster)}
+    store.set_start_counts(gc, "2027-01", counts)
+    again = reopen(store)
+    assert again.start_counts(gc, "2027-01") == counts
+    assert again.counts_so_far(gc, "2027-01") == counts
+
+    inp, carried = store.month_input(gc, "2027-01")
+    assert carried == "start"
+    avg_wd = sum(c["weekday"] for c in counts.values()) / len(counts)
+    assert inp.prior_balance["Ana", "weekday"] == pytest.approx(12 - avg_wd, abs=1e-4)
+    assert inp.prior_balance["Ana", "weekend"] == pytest.approx(7 - 37 / 6, abs=1e-4)
+    assert sum(inp.prior_balance[r, "weekend"] for r in roster) == pytest.approx(0, abs=1e-3)
+
+    # Publishing January carries from the starting point, and the published view starts from the same balances
+    # even if the starting point is changed afterwards.
+    d = store.run(gc, "2027-01")
+    assert d["carried_from"] == "start"
+    store.publish(d)
+    store.set_start_counts(gc, "2027-01", {r: {"weekday": 0, "weekend": 0} for r in roster})
+    pub = reopen(store).published(gc, "2027-01")
+    assert pub["carried_from"] == "start"
+    for r in roster:
+        for c in CATEGORIES:
+            assert pub["ledger"][r]["balance"][c] == pytest.approx(d["ledger"][r]["balance"][c], abs=1e-3)
+            assert pub["inp"].prior_balance.get((r, c), 0) == pytest.approx(d["inp"].prior_balance[r, c], abs=1e-3)
+
+    # February carries forward from January as usual, and the running totals add January's nights.
+    _, carried = store.month_input(gc, "2027-02")
+    assert carried == "2027-01"
+    store.set_start_counts(gc, "2027-01", counts)
+    so_far = store.counts_so_far(gc, "2027-02")
+    jan = d["ledger"]
+    assert so_far["Ana"] == {c: counts["Ana"][c] + jan["Ana"]["count"][c] for c in CATEGORIES}
+
+    # Removing the starting point goes back to "no carry-forward" (December isn't published).
+    store.set_start_counts(gc, "2027-01", None)
+    assert store.start_counts(gc, "2027-01") == {}
+    assert store.month_input(gc, "2027-01")[1] is None
+
+
+def test_starting_point_overrides_carry_forward_and_is_validated(store):
+    gc = store.team(GC)
+    roster = store.roster(gc)
+    store.publish(store.run(gc, "2026-09"))
+    sep = store.published(gc, "2026-09")["ledger"]
+    assert store.month_input(gc, "2026-10")[1] == "2026-09"
+    so_far = store.counts_so_far(gc, "2026-10")                     # prefilled from September's nights
+    assert so_far == {r: dict(sep[r]["count"]) for r in roster}
+    fixed = {**so_far, "Ana": {"weekday": so_far["Ana"]["weekday"] + 2, "weekend": so_far["Ana"]["weekend"]}}
+    store.set_start_counts(gc, "2026-10", fixed)                    # a correction: Ana covered 2 more nights
+    inp, carried = store.month_input(gc, "2026-10")
+    assert carried == "start" and inp.prior_balance["Ana", "weekday"] > 1
+    assert inp.prior_assignments                                    # back-to-back rules still see September
+
+    for bad in ({"Zed": {"weekday": 1, "weekend": 1}},             # not on the roster
+                {"Ana": {"weekday": -1, "weekend": 0}},             # negative
+                {"Ana": {"weekday": 1.5, "weekend": 0}},            # not a whole number
+                {"Ana": {"weekday": 1}},                            # missing weekend
+                {}):
+        with pytest.raises(ValueError):
+            store.set_start_counts(gc, "2026-10", bad)
+    assert store.start_counts(gc, "2026-10") == fixed                # nothing changed by the bad saves

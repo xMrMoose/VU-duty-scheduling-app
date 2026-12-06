@@ -70,6 +70,20 @@ def demo_marks(team_id: str, ym: str, ra: str, dates: list[date], cov: dict[date
     return marks
 
 
+START = "start"     # carried_from value when the month started from balances the GRD entered
+
+
+def start_balances(counts: dict[str, dict[str, int]]) -> dict[tuple[str, str], float]:
+    """Balances from nights worked so far: each RA's nights minus the staff average, per category. With the whole
+    staff present all along, this equals nights worked minus fair share, the same balance carry-forward keeps."""
+    out = {}
+    for c in CATEGORIES:
+        avg = sum(x[c] for x in counts.values()) / len(counts)
+        for r, x in counts.items():
+            out[r, c] = round(x[c] - avg, 4)
+    return out
+
+
 def balances_from_ledger(ras: list[str], ledger: dict) -> dict[tuple[str, str], float]:
     return {(r, c): ledger[r]["balance"][c] for r in ras for c in CATEGORIES}
 
@@ -112,6 +126,15 @@ class BaseStore:
 
     def _load_prior(self, team_id: str, ym: str) -> tuple[dict[date, list[str]], dict[tuple[str, str], float]] | None:
         """A published month's final assignments and end-of-month balances, or None if it isn't published."""
+        raise NotImplementedError
+
+    def _load_start(self, team_id: str, ym: str) -> dict[str, dict[str, int]]:
+        """The GRD's starting point for a month: {ra: {"weekday": n, "weekend": n}} nights worked before the month.
+        Empty if none was entered. Only active RAs are included."""
+        raise NotImplementedError
+
+    def _save_start(self, team_id: str, ym: str, counts: dict[str, dict[str, int]] | None) -> None:
+        """Replace the month's starting point with counts (all at once), or remove it when counts is None."""
         raise NotImplementedError
 
     def _load_published(self, team_id: str, ym: str) -> dict | None:
@@ -274,14 +297,65 @@ class BaseStore:
         self._save_submission(team["id"], ym, ra, marks, source, overwrite=True)
 
     # ---- scheduling --------------------------------------------------------------------------------------------
+    # ---- fairness starting point -------------------------------------------------------------------------------
+    def start_counts(self, team: dict, ym: str) -> dict[str, dict[str, int]]:
+        """The starting point the GRD entered for this month, or {} if none."""
+        return self._load_start(team["id"], ym)
+
+    def set_start_counts(self, team: dict, ym: str, counts: dict[str, dict[str, int]] | None) -> None:
+        """Save the weekday and weekend nights each RA worked before this month (for example, when the staff starts
+        using the app in January). It replaces carry-forward for this month. None removes it."""
+        if counts is not None:
+            roster = set(self.roster(team))
+            unknown = sorted(set(counts) - roster)
+            if unknown:
+                raise ValueError(f"not on the {team['name']} roster: {', '.join(unknown)}")
+            if not counts:
+                raise ValueError("enter nights for at least one RA")
+            for r, c in counts.items():
+                if set(c) != set(CATEGORIES) or any(type(v) is not int or not 0 <= v <= 500 for v in c.values()):
+                    raise ValueError(f"{r}: weekday and weekend nights must be whole numbers from 0 to 500")
+        self._save_start(team["id"], ym, counts)
+
+    def counts_so_far(self, team: dict, ym: str) -> dict[str, dict[str, int]]:
+        """Weekday and weekend nights each RA on the roster worked before this month: the month's starting point if
+        the GRD entered one, else the previous month's total plus what it published, else 0. Prefills the GRD's form."""
+        start = self._load_start(team["id"], ym)
+        roster = self.roster(team)
+        if start:
+            return {r: dict(start.get(r, {c: 0 for c in CATEGORIES})) for r in roster}
+        prev = prev_ym(ym)
+        prior = self._load_prior(team["id"], prev) if prev >= MONTHS[0] else None
+        if prior is None:
+            return {r: {c: 0 for c in CATEGORIES} for r in roster}
+        out = self.counts_so_far(team, prev)
+        for d, rs in prior[0].items():
+            for r in rs:
+                if r in out:
+                    out[r][category(d, EXTRA_WEEKEND)] += 1
+        return out
+
+    def _prior(self, team: dict, ym: str):
+        """(last month's assignments, starting balances, where the balances came from) for running a month.
+        A starting point the GRD entered wins over carry-forward ("start"); otherwise last month's published
+        balances (its "YYYY-MM"); otherwise everyone starts even (None)."""
+        prior = self._load_prior(team["id"], prev_ym(ym))
+        assignments = prior[0] if prior else {}
+        start = self._load_start(team["id"], ym)
+        if start:
+            return assignments, start_balances(start), START
+        if prior:
+            return assignments, prior[1], prev_ym(ym)
+        return assignments, {}, None
+
     def month_input(self, team: dict, ym: str) -> tuple[MonthInput, str | None]:
         dates, cov = self.month_frame(team, ym)
-        prior = self._load_prior(team["id"], prev_ym(ym))
+        prior_assignments, prior_balance, carried = self._prior(team, ym)
         inp = MonthInput(self.roster(team), dates, self.marks_for(team, ym), cov,
-                         prior_assignments=prior[0] if prior else {},
-                         prior_balance=prior[1] if prior else {},
+                         prior_assignments=prior_assignments,
+                         prior_balance=prior_balance,
                          extra_weekend=EXTRA_WEEKEND)
-        return inp, (prev_ym(ym) if prior else None)
+        return inp, carried
 
     def run(self, team: dict, ym: str, locked=(), blocked=()) -> dict:
         """Solve the month. locked: (ra, date) pairs kept on duty; blocked: pairs kept off. Raises LockConflict
@@ -313,8 +387,16 @@ class BaseStore:
         prior = self._load_prior(team["id"], prev_ym(ym))
         inp = MonthInput(rec["ras"], ym_dates(ym), rec["availability"], rec["coverage"],
                          prior_assignments=prior[0] if prior else {},
-                         prior_balance=prior[1] if prior else {},
                          extra_weekend=EXTRA_WEEKEND)
+        # The balances it started from, worked back from the balances saved at publishing (saved = start + nights -
+        # share). So the published view stays as published, even if an earlier month or starting point changes later.
+        share = {c: inp.share(c) for c in CATEGORIES}
+        for r in inp.ras:
+            for c in CATEGORIES:
+                n = sum(1 for d, rs in rec["assignments"].items() if r in rs and inp.cat(d) == c)
+                start = rec["balances"].get((r, c), 0.0) - n + share[c]
+                if abs(start) >= 0.00005:
+                    inp.prior_balance[r, c] = round(start, 4)
         result = {**rec["result"], "assignments": rec["assignments"]}
         return {"key": (team["id"], ym), "inp": inp, "result": result,
                 "ledger": month_ledger(inp, rec["assignments"]), "balances": rec["balances"],

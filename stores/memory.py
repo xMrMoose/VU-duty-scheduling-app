@@ -15,6 +15,7 @@ class MemoryStore(BaseStore):
         self._subs: dict[tuple[str, str], dict[str, tuple[datetime, str]]] = {}   # (team, ym) -> {ra: (at, src)}
         self._published: dict[tuple[str, str], dict] = {}
         self._targets: dict[tuple[str, str], date | None] = {}
+        self._starts: dict[tuple[str, str], dict[str, dict[str, int]]] = {}    # (team, ym) -> {ra: counts}
         self._accounts_init()
 
     def teams(self) -> list[dict]:
@@ -49,6 +50,16 @@ class MemoryStore(BaseStore):
     def _load_prior(self, team_id, ym):
         rec = self._published.get((team_id, ym))
         return (copy.deepcopy(rec["assignments"]), dict(rec["balances"])) if rec else None
+
+    def _load_start(self, team_id, ym):
+        active = set(self._load_roster(team_id))
+        return {r: dict(c) for r, c in self._starts.get((team_id, ym), {}).items() if r in active}
+
+    def _save_start(self, team_id, ym, counts):
+        if counts is None:
+            self._starts.pop((team_id, ym), None)
+        else:
+            self._starts[team_id, ym] = {r: dict(c) for r, c in counts.items()}
 
     def _load_published(self, team_id, ym):
         rec = self._published.get((team_id, ym))

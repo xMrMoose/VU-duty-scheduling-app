@@ -146,6 +146,29 @@ class PostgresStore(BaseStore):
             cur.executemany(self._q(mark_sql), [(team_id, ra_id, d, v) for d, v in sorted(marks.items())])
             cur.execute(self._q(sub_sql), (team_id, ym, ra_id, source))
 
+    # ---- fairness starting point -------------------------------------------------------------------------------
+    def _load_start(self, team_id, ym):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q(
+                "select r.name, c.weekday, c.weekend from {s}.starting_counts c join {s}.ras r on r.id = c.ra_id "
+                "where c.team_id = %s and c.ym = %s and r.active order by r.id"), (team_id, ym)).fetchall()
+        return {name: {"weekday": wd, "weekend": we} for name, wd, we in rows}
+
+    def _save_start(self, team_id, ym, counts):
+        with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            cur.execute(self._q("delete from {s}.starting_counts where team_id = %s and ym = %s"), (team_id, ym))
+            if counts is None:
+                return
+            ids = self._ra_ids(conn, team_id)
+            unknown = sorted(set(counts) - set(ids))
+            if unknown:
+                raise ValueError(f"not on the roster of {team_id}: {', '.join(unknown)}")
+            cur.execute(self._q("insert into {s}.months (team_id, ym) values (%s, %s) on conflict do nothing"),
+                        (team_id, ym))
+            cur.executemany(self._q(
+                "insert into {s}.starting_counts (team_id, ym, ra_id, weekday, weekend) values (%s, %s, %s, %s, %s)"),
+                [(team_id, ym, ids[r], c["weekday"], c["weekend"]) for r, c in counts.items()])
+
     # ---- published months --------------------------------------------------------------------------------------
     def _assignments_and_balances(self, conn, team_id, ym, roster_ids):
         names = {i: n for n, i in self._ra_ids(conn, team_id).items()}

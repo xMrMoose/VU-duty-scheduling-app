@@ -28,6 +28,7 @@ from scheduler.explain import build_facts, write_note
 from scheduler.ledger import check_rules
 from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, LockConflict, category
 from stores import CAMPUS, DEMO_STAFF_SIZE, EXTRA_WEEKEND, MONTHS, make_store, month_label
+from stores.base import START, prev_ym, start_balances
 from ui_helpers import CSS, DAY_NAMES, availability_html, calendar_html
 
 STORE = make_store()
@@ -62,6 +63,8 @@ APP_CSS = """
 .link-box { display:flex; gap:6px; }
 .roster td, .roster th { font-size:.85rem; padding:4px 8px; }
 .target-row .form-group { margin-bottom:0; }
+.start-table .form-group { margin-bottom:0; }
+.start-table td { vertical-align:middle; }
 """
 APP_JS = """
 Shiny.addCustomMessageHandler('clean_url', function(m) { history.replaceState(null, '', location.pathname); });
@@ -201,6 +204,7 @@ def grd_ui(w):
                          ui.output_data_frame("fairness"), ui.output_ui("checks")),
             ui.nav_panel("AI summary", ui.output_ui("note")),
             ui.nav_panel("Availability (all RAs)", ui.output_ui("availability")),
+            ui.nav_panel("Fairness so far", ui.output_ui("start_box"), ui.output_ui("start_preview")),
         ),
     )
     setup_choices = {t["id"]: t["name"] for t in STORE.teams() if t["id"] in w.team_ids}
@@ -645,7 +649,8 @@ def server(input, output, session):
         pill = ui.span("Draft, not published" if s["status"] == "draft" else f"Published {s.get('published_at', '')}",
                        class_=f"status-pill {s['status']}")
         carried = s.get("carried_from")
-        carry = (f"Carry-forward from {month_label(carried)}" if carried
+        carry = ("Starting point entered by the GRD" if carried == START
+                 else f"Carry-forward from {month_label(carried)}" if carried
                  else "No carry-forward (previous month not published)")
         unc = sum(s["result"]["uncovered"].values())
         cover = "every night covered" if not unc else f"{unc} RA-nights uncovered"
@@ -862,6 +867,124 @@ def server(input, output, session):
         changed()
         inp, _ = STORE.month_input(team(), input.month())
         return ui.HTML(availability_html(inp))
+
+    # ---------------- GRD: fairness starting point ----------------
+    def sc_id(kind, ra):
+        return f"sc_{kind}_{ra.encode().hex()}"        # input ids from the name, so they can't drift from the roster
+
+    @render.ui
+    def start_box():
+        changed()
+        t, ym = team(), input.month()
+        roster = STORE.roster(t)
+        so_far = STORE.counts_so_far(t, ym)
+        has = bool(STORE.start_counts(t, ym))
+        prev = prev_ym(ym)
+        prev_pub = prev >= MONTHS[0] and STORE.published(t, prev) is not None
+        if has:
+            src = (f"{month_label(ym)} starts from the nights you entered below. It replaces carry-forward"
+                   + (f" from {month_label(prev)}." if prev_pub else "."))
+        elif prev_pub:
+            src = (f"{month_label(ym)} carries forward from {month_label(prev)}. The numbers below are the running "
+                   "totals so far; change any and save to correct them.")
+        else:
+            src = (f"No earlier month is published, so everyone starts {month_label(ym)} even. If your staff was on "
+                   f"duty before {month_label(ym)} (for example you start using the app in January), enter the nights "
+                   "each RA has worked so far this year.")
+        rows = [ui.tags.tr(
+            ui.tags.td(r),
+            ui.tags.td(ui.input_numeric(sc_id("wd", r), None, so_far[r]["weekday"], min=0, max=500, step=1,
+                                        width="90px")),
+            ui.tags.td(ui.input_numeric(sc_id("we", r), None, so_far[r]["weekend"], min=0, max=500, step=1,
+                                        width="90px")),
+        ) for r in roster]
+        published_note = (ui.div(f"{month_label(ym)} is already published. A change here is used the next time you "
+                                 f"run it; publish it again to update it.", class_="alert alert-warning py-2")
+                          if STORE.published(t, ym) else None)
+        return ui.div(
+            ui.p(src),
+            ui.p(ui.tags.small("Weekend nights are Friday and Saturday nights (plus any the hall calendar adds). Each "
+                               "RA starts the month at their nights minus the staff average, so an RA with more "
+                               "nights than average gets fewer this month. For an RA who joined partway through, "
+                               "enter about the staff average so they start even."), class_="text-muted"),
+            published_note,
+            ui.tags.table(
+                ui.tags.thead(ui.tags.tr(ui.tags.th("RA"), ui.tags.th("Weekday nights"), ui.tags.th("Weekend nights"))),
+                ui.tags.tbody(*rows), class_="table table-sm roster start-table w-auto"),
+            ui.div(ui.input_action_button("start_save", "Save starting point", class_="btn-primary"),
+                   ui.input_action_button("start_clear", "Remove starting point", class_="btn-outline-danger")
+                   if has else None,
+                   class_="d-flex gap-2"),
+        )
+
+    def start_inputs():
+        """{ra: {"weekday": n, "weekend": n}} from the form, or a message saying what's wrong."""
+        counts = {}
+        for r in STORE.roster(team()):
+            row = {}
+            for kind, c in (("wd", "weekday"), ("we", "weekend")):
+                v = input[sc_id(kind, r)]()
+                if v is None or v != int(v) or not 0 <= v <= 500:
+                    return f"{r}: {c} nights must be a whole number from 0 to 500"
+                row[c] = int(v)
+            counts[r] = row
+        return counts
+
+    @render.ui
+    def start_preview():
+        counts = start_inputs()
+        if isinstance(counts, str):
+            return ui.p(counts, class_="text-danger")
+        if not counts:
+            return None
+        bal = start_balances(counts)
+        rows = [ui.tags.tr(ui.tags.td(r), ui.tags.td(f"{bal[r, 'weekday']:+.2f}"), ui.tags.td(f"{bal[r, 'weekend']:+.2f}"))
+                for r in counts]
+        avg = {c: sum(x[c] for x in counts.values()) / len(counts) for c in ("weekday", "weekend")}
+        return ui.div(
+            ui.h6("Starting balances these numbers give", class_="mt-3"),
+            ui.p(ui.tags.small(f"Staff average: {avg['weekday']:.2f} weekday and {avg['weekend']:.2f} weekend nights. "
+                               "+1.00 means one night more than average."), class_="text-muted"),
+            ui.tags.table(ui.tags.thead(ui.tags.tr(ui.tags.th("RA"), ui.tags.th("Weekday balance"),
+                                                   ui.tags.th("Weekend balance"))),
+                          ui.tags.tbody(*rows), class_="table table-sm roster w-auto"),
+        )
+
+    def _start_changed(msg):
+        d = draft()
+        if d and d["key"] == key():
+            draft.set(None)                 # the draft used the old starting balances
+            ai_note.set(None)
+        bump()
+        ui.notification_show(msg + " Press Run optimization to use it.", type="message")
+
+    @reactive.effect
+    @reactive.event(input.start_save)
+    def _start_save():
+        if not grd_may_act():
+            return
+        counts = start_inputs()
+        if isinstance(counts, str):
+            fail(counts)
+            return
+        try:
+            STORE.set_start_counts(team(), input.month(), counts)
+        except Exception as e:      # bad numbers or the database failed: nothing was saved
+            fail(f"Saving failed, nothing was saved: {e}")
+            return
+        _start_changed(f"Saved the starting point for {month_label(input.month())}.")
+
+    @reactive.effect
+    @reactive.event(input.start_clear)
+    def _start_clear():
+        if not grd_may_act():
+            return
+        try:
+            STORE.set_start_counts(team(), input.month(), None)
+        except Exception as e:
+            fail(f"Removing failed: {e}")
+            return
+        _start_changed(f"Removed the starting point for {month_label(input.month())}.")
 
     # ---------------- GRD: team setup ----------------
     @reactive.calc

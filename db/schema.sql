@@ -157,3 +157,22 @@ create index if not exists invites_team on invites (team_id, kind);
 alter table accounts   enable row level security;
 alter table grd_staffs enable row level security;
 alter table invites    enable row level security;
+
+-- ---- Fairness starting point ------------------------------------------------------------------------------------
+-- Nights each RA worked before a month, entered by the GRD (for example when a staff starts using the app in January,
+-- or to correct the running totals). When a month has rows here, they replace carry-forward from the month before:
+-- each RA starts at their nights minus the staff average, per category.
+create table if not exists starting_counts (
+    team_id text not null,
+    ym      text not null check (ym ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+    ra_id   bigint not null,
+    weekday int not null check (weekday between 0 and 500),
+    weekend int not null check (weekend between 0 and 500),
+    set_at  timestamptz not null default now(),
+    primary key (ra_id, ym),
+    foreign key (team_id, ym) references months (team_id, ym),
+    foreign key (ra_id, team_id) references ras (id, team_id)
+);
+create index if not exists starting_counts_team_ym on starting_counts (team_id, ym);
+
+alter table starting_counts enable row level security;

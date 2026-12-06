@@ -95,6 +95,11 @@ Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the
 - [x] Enter those sizes in `data/campus.json` (`staff_size`) and in the Supabase staffs table. Every staff solves with
       every night covered at its real size
 
+- [x] Added Dec 6: **Fairness so far** tab. The GRD enters the weekday and weekend nights each RA has worked before the
+      month (for a staff that starts using the app in January or February, or to correct the running totals). Each RA
+      starts at their nights minus the staff average; this replaces carry-forward for that month. The form is prefilled
+      with the running totals from published months, and previews the balances before saving
+
 ## Phase 5: Edits after publishing (Tue morning)
 
 - [ ] The GRD edits or swaps assignments on the published calendar

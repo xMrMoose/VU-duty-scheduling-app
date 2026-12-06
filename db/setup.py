@@ -72,7 +72,8 @@ def drop_schema(conninfo: str, schema: str) -> None:
 
 
 def counts(conninfo: str, schema: str = APP_SCHEMA) -> dict[str, int]:
-    tables = ("staffs", "ras", "months", "availability", "submissions", "schedules", "assignments", "balances")
+    tables = ("staffs", "ras", "months", "availability", "submissions", "schedules", "assignments", "balances",
+              "starting_counts")
     with connect(conninfo) as conn:
         return {t: conn.execute(sql.SQL("select count(*) from {}.{}").format(sql.Identifier(schema),
                                                                               sql.Identifier(t))).fetchone()[0]

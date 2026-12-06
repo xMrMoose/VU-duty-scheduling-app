@@ -66,6 +66,7 @@ names, turn its demo fill off, and remember the demo GRD can see every staff tha
 | `schedules` | A published month: roster, coverage and availability as published, uncovered-night diagnosis |
 | `assignments` | The published nights, one row per RA per night |
 | `balances` | Each RA's cumulative weekday and weekend balance after each published month (carry-forward) |
+| `starting_counts` | Nights each RA worked before a month, entered by the GRD (for a staff that starts mid-year, or a correction); replaces carry-forward for that month |
 | `accounts` | Each sign-in account: Supabase Auth user id, email, role (admin, grd, ra). No passwords |
 | `grd_staffs` | The staffs each GRD runs |
 | `invites` | Invite and reset links: only a SHA-256 hash of each link's token, its expiry, and when it was used or turned off |
