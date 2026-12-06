@@ -1,0 +1,185 @@
+"""Tests for the data stores. Each test runs against the in-memory store, and against Supabase Postgres when
+DATABASE_URL is set (in .env or the environment). The Postgres run uses a throwaway schema, duty_test_<random>,
+that is dropped afterwards, so the app's own data is never touched.
+
+Run from the "Duty Scheduling App" folder:  python -m pytest -q
+"""
+import sys
+import uuid
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scheduler.model import AVAILABLE, CATEGORIES, PREFERRED, UNAVAILABLE  # noqa: E402
+from stores import MemoryStore, database_url  # noqa: E402
+
+GC = "east-good-counsel"
+DB_URL = database_url()
+BACKENDS = ["memory"] + (["postgres"] if DB_URL else [])
+
+
+@pytest.fixture(params=BACKENDS)
+def store(request):
+    if request.param == "memory":
+        yield MemoryStore()
+        return
+    from db.setup import apply_schema, drop_schema, load_staffs
+    from stores.postgres import PostgresStore
+    schema = f"duty_test_{uuid.uuid4().hex[:10]}"
+    apply_schema(DB_URL, schema)
+    load_staffs(DB_URL, schema)
+    s = PostgresStore(DB_URL, schema=schema, max_connections=2)
+    try:
+        yield s
+    finally:
+        s.close()
+        drop_schema(DB_URL, schema)
+
+
+def reopen(store):
+    """The same data seen by a new app instance (Postgres), or the same object (memory has nothing to reopen)."""
+    if isinstance(store, MemoryStore):
+        return store
+    from stores.postgres import PostgresStore
+    return PostgresStore(DB_URL, schema=store.schema, max_connections=1)
+
+
+def open_nights(store, team, ym):
+    dates, cov = store.month_frame(team, ym)
+    return [d for d in dates if cov[d] > 0]
+
+
+def test_staffs_and_demo_roster(store):
+    teams = store.teams()
+    assert len(teams) == 15
+    gc = store.team(GC)
+    assert gc["staff_size"] == 6 and gc["weekday_coverage"] == 1 and gc["weekend_coverage"] == 2
+    assert store.roster(gc) == ["Ana", "Brooke", "Chris", "Diego", "Emma", "Finn"]
+    assert store.roster(gc) == ["Ana", "Brooke", "Chris", "Diego", "Emma", "Finn"]   # not added twice
+
+
+def test_demo_availability_fills_open_nights_once(store):
+    gc = store.team(GC)
+    marks = store.marks_for(gc, "2026-11")
+    nights = open_nights(store, gc, "2026-11")
+    assert set(marks) == {(r, d) for r in store.roster(gc) for d in nights}     # no break nights
+    assert store.submissions(gc, "2026-11") == {r: "demo data" for r in store.roster(gc)}
+    assert store.marks_for(gc, "2026-11") == marks                              # same on the next read
+
+
+def test_submit_replaces_marks_and_bad_submissions_save_nothing(store):
+    gc = store.team(GC)
+    nights = open_nights(store, gc, "2026-12")
+    store.marks_for(gc, "2026-12")
+    mine = {d: PREFERRED if i % 2 else UNAVAILABLE for i, d in enumerate(nights)}
+    store.submit(gc, "2026-12", "Ana", mine)
+    again = reopen(store)
+    got = again.marks_for(gc, "2026-12")
+    assert {d: got["Ana", d] for d in nights} == mine
+    assert again.submissions(gc, "2026-12")["Ana"] != "demo data"
+    with pytest.raises(ValueError):
+        store.submit(gc, "2026-12", "Ana", dict(list(mine.items())[:-1]))       # a night missing
+    with pytest.raises(ValueError):
+        store.submit(gc, "2026-12", "Zed", mine)                                 # not on the roster
+    with pytest.raises(ValueError):
+        store.submit(gc, "2026-12", "Ana", {d: "X" for d in nights})           # not P, A or U
+    assert {d: store.marks_for(gc, "2026-12")["Ana", d] for d in nights} == mine
+
+
+def test_demo_data_never_replaces_a_real_submission(store):
+    gc = store.team(GC)
+    nights = open_nights(store, gc, "2027-01")
+    mine = {d: AVAILABLE for d in nights}
+    store.submit(gc, "2027-01", "Brooke", mine)                                  # before any demo fill
+    marks = store.marks_for(gc, "2027-01")                                       # fills the other five
+    assert {d: marks["Brooke", d] for d in nights} == mine
+    assert store.submissions(gc, "2027-01")["Brooke"] != "demo data"
+
+
+def test_publish_round_trip_and_carry_forward(store):
+    gc = store.team(GC)
+    sep = store.run(gc, "2026-09")
+    store.publish(sep)
+    pub = reopen(store).published(gc, "2026-09")
+    assert pub["result"]["assignments"] == sep["result"]["assignments"]
+    assert pub["result"]["uncovered"] == sep["result"]["uncovered"]
+    assert pub["result"]["diagnosis"] == sep["result"]["diagnosis"]
+    assert pub["result"]["stages"] == sep["result"]["stages"]
+    assert pub["inp"].availability == sep["inp"].availability
+    assert pub["inp"].coverage == sep["inp"].coverage
+    for r in sep["inp"].ras:
+        for c in CATEGORIES:
+            assert pub["balances"][r, c] == pytest.approx(sep["ledger"][r]["balance"][c], abs=1e-4)
+            assert pub["ledger"][r]["balance"][c] == pytest.approx(sep["ledger"][r]["balance"][c], abs=1e-4)
+    inp, carried = reopen(store).month_input(gc, "2026-10")
+    assert carried == "2026-09"
+    assert inp.prior_balance == pytest.approx(pub["balances"])
+    assert inp.prior_assignments == sep["result"]["assignments"]
+
+
+def test_uncovered_nights_and_diagnosis_survive_saving(store):
+    gc = store.team(GC)
+    nights = open_nights(store, gc, "2026-11")
+    store.marks_for(gc, "2026-11")
+    short = date(2026, 11, 6)                                                     # a Friday: needs 2
+    for r in store.roster(gc):
+        mark = AVAILABLE if r == "Ana" else UNAVAILABLE
+        store.submit(gc, "2026-11", r, {d: (mark if d == short else AVAILABLE) for d in nights})
+    draft = store.run(gc, "2026-11")
+    assert draft["result"]["uncovered"] == {short: 1}
+    store.publish(draft)
+    pub = reopen(store).published(gc, "2026-11")
+    assert pub["result"]["uncovered"] == {short: 1}
+    assert pub["result"]["diagnosis"] == draft["result"]["diagnosis"]
+    assert pub["result"]["diagnosis"][0]["type"] == "shortage"
+
+
+def test_republish_replaces_the_earlier_version(store):
+    gc = store.team(GC)
+    store.publish(store.run(gc, "2026-09"))
+    nights = open_nights(store, gc, "2026-09")
+    for r in store.roster(gc):
+        store.submit(gc, "2026-09", r, {d: AVAILABLE for d in nights})
+    second = store.run(gc, "2026-09")
+    store.publish(second)
+    pub = reopen(store).published(gc, "2026-09")
+    assert pub["result"]["assignments"] == second["result"]["assignments"]
+    assert pub["inp"].availability == second["inp"].availability
+
+
+def test_failed_publish_saves_nothing_and_keeps_the_earlier_version(store):
+    if isinstance(store, MemoryStore):
+        pytest.skip("transactions are a database feature")
+    gc = store.team(GC)
+    first = store.run(gc, "2026-09")
+    store.publish(first)
+    bad = store.run(gc, "2026-10")
+    record = {
+        "ras": list(bad["inp"].ras), "coverage": dict(bad["inp"].coverage),
+        "availability": dict(bad["inp"].availability), "assignments": bad["result"]["assignments"],
+        "result": {k: v for k, v in bad["result"].items() if k != "assignments"},
+        "balances": {("Ana", "holiday"): 1.0}, "carried_from": None,             # breaks a check in the last step
+    }
+    with pytest.raises(Exception):
+        store._save_published(GC, "2026-10", record)
+    assert store.published(gc, "2026-10") is None                                # nothing half-saved
+    with pytest.raises(Exception):
+        store._save_published(GC, "2026-09", record)                             # failed republish of September
+    pub = store.published(gc, "2026-09")
+    assert pub["result"]["assignments"] == first["result"]["assignments"]        # the earlier version is intact
+
+
+def test_result_json_round_trip():
+    from stores.postgres import decode_result, encode_result
+    result = {
+        "uncovered": {date(2026, 11, 6): 1},
+        "diagnosis": [{"date": date(2026, 11, 6), "needed": 2, "assigned": ["Ana"], "uncovered": 1,
+                       "available": ["Ana"], "type": "shortage", "reason": "needs 2, only 1 available"}],
+        "stages": [("1 coverage: uncovered RA-nights", 1, "OPTIMAL")],
+        "share": {"weekend": 2.0, "weekday": 3.33},
+    }
+    import json
+    assert decode_result(json.loads(json.dumps(encode_result(result)))) == result

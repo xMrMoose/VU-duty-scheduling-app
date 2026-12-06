@@ -1,0 +1,106 @@
+-- Duty Scheduling App: database tables (Supabase Postgres).
+--
+-- db/setup.py runs this file after `SET search_path TO <schema>`, so names here are unqualified. The app uses the
+-- schema "duty"; the tests create and drop a throwaway schema. Every statement is safe to run again.
+--
+-- Security: these tables live outside Supabase's "public" schema, so Supabase's web API does not serve them, and
+-- row-level security is on with no policies, as a second lock. Only the app's server connection reads and writes them.
+-- Every table carries team_id (the staff), so more staffs can be added later.
+
+create table if not exists staffs (
+    id               text primary key,                 -- e.g. "east-good-counsel", from data/campus.json
+    area             text not null,
+    name             text not null,
+    buildings        text[] not null default '{}',
+    staff_size       int check (staff_size > 0),        -- null = not provided yet (the demo uses 8 made-up RAs)
+    weekday_coverage int check (weekday_coverage >= 0),
+    weekend_coverage int check (weekend_coverage >= 0),
+    note             text,
+    sort_order       int not null default 0,            -- order in data/campus.json
+    demo_fill        boolean not null default true      -- fill missing availability with made-up demo data
+);
+
+create table if not exists ras (
+    id         bigint generated always as identity primary key,
+    team_id    text not null references staffs (id),
+    name       text not null,
+    active     boolean not null default true,           -- removed RAs are deactivated, never deleted (history)
+    user_id    uuid,                                     -- Phase 3: the account that claimed this name
+    created_at timestamptz not null default now(),
+    unique (team_id, name),
+    unique (id, team_id)
+);
+
+create table if not exists months (
+    team_id     text not null references staffs (id),
+    ym          text not null check (ym ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+    target_date date,                                    -- target submission date (Phase 4)
+    opened_at   timestamptz not null default now(),
+    primary key (team_id, ym)
+);
+
+create table if not exists availability (
+    team_id    text not null,
+    ra_id      bigint not null,
+    night      date not null,
+    mark       char(1) not null check (mark in ('P', 'A', 'U')),
+    updated_at timestamptz not null default now(),
+    primary key (ra_id, night),
+    foreign key (ra_id, team_id) references ras (id, team_id)
+);
+create index if not exists availability_team_night on availability (team_id, night);
+
+create table if not exists submissions (
+    team_id      text not null,
+    ym           text not null check (ym ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+    ra_id        bigint not null,
+    submitted_at timestamptz not null default now(),
+    source       text not null check (source in ('ra', 'grd', 'demo')),
+    primary key (ra_id, ym),
+    foreign key (ra_id, team_id) references ras (id, team_id)
+);
+create index if not exists submissions_team_ym on submissions (team_id, ym);
+
+-- A published month. Republishing replaces the row; its assignments and balances go with it (on delete cascade).
+create table if not exists schedules (
+    team_id      text not null references staffs (id),
+    ym           text not null check (ym ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+    roster       bigint[] not null,                    -- ras.id of the RAs scheduled, in order
+    coverage     jsonb not null,                       -- {"2026-11-01": 1, ...} as it was when published
+    availability jsonb not null,                       -- {"<ras.id>": {"2026-11-01": "P", ...}} as it was when published
+    result       jsonb not null,                       -- uncovered nights, diagnosis and optimizer stages
+    carried_from text,                                 -- the month whose balances were carried forward
+    published_at timestamptz not null default now(),
+    primary key (team_id, ym)
+);
+
+create table if not exists assignments (
+    team_id text not null,
+    ym      text not null,
+    night   date not null,
+    ra_id   bigint not null,
+    primary key (team_id, night, ra_id),
+    foreign key (team_id, ym) references schedules (team_id, ym) on delete cascade,
+    foreign key (ra_id, team_id) references ras (id, team_id)
+);
+
+-- Cumulative balances after a published month: nights worked minus fair share, summed across months.
+create table if not exists balances (
+    team_id  text not null,
+    ym       text not null,
+    ra_id    bigint not null,
+    category text not null check (category in ('weekday', 'weekend')),
+    balance  numeric(10, 4) not null,
+    primary key (team_id, ym, ra_id, category),
+    foreign key (team_id, ym) references schedules (team_id, ym) on delete cascade,
+    foreign key (ra_id, team_id) references ras (id, team_id)
+);
+
+alter table staffs       enable row level security;
+alter table ras          enable row level security;
+alter table months       enable row level security;
+alter table availability enable row level security;
+alter table submissions  enable row level security;
+alter table schedules    enable row level security;
+alter table assignments  enable row level security;
+alter table balances     enable row level security;

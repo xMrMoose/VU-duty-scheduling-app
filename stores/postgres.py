@@ -1,0 +1,204 @@
+"""Postgres store: keeps the app's data in Supabase, so it survives restarts and is shared by every app instance.
+
+The app connects with DATABASE_URL (Supabase's Session pooler connection string), kept in .env locally and as a Connect
+Cloud secret variable. The tables are in db/schema.sql. Every write that touches more than one row happens in a single
+transaction, so it is saved completely or not at all.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from datetime import date
+
+from psycopg import sql
+from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
+
+from .base import BaseStore, ym_dates
+
+SCHEMA_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+TEAMS_CACHE_SECONDS = 60
+
+
+# ---- JSON for the optimizer's result (dates become ISO strings) ----------------------------------------------------
+def encode_result(result: dict) -> dict:
+    out = dict(result)
+    out["uncovered"] = {d.isoformat(): n for d, n in result.get("uncovered", {}).items()}
+    out["diagnosis"] = [{**issue, "date": issue["date"].isoformat()} for issue in result.get("diagnosis", [])]
+    out["stages"] = [list(s) for s in result.get("stages", [])]
+    return out
+
+
+def decode_result(data: dict) -> dict:
+    out = dict(data)
+    out["uncovered"] = {date.fromisoformat(d): n for d, n in data.get("uncovered", {}).items()}
+    out["diagnosis"] = [{**issue, "date": date.fromisoformat(issue["date"])} for issue in data.get("diagnosis", [])]
+    out["stages"] = [tuple(s) for s in data.get("stages", [])]
+    return out
+
+
+class PostgresStore(BaseStore):
+    def __init__(self, conninfo: str, schema: str = "duty", max_connections: int = 5):
+        if not SCHEMA_NAME.match(schema):
+            raise ValueError(f"bad schema name {schema!r}")
+        self.schema = schema
+        # prepare_threshold=None: no server-side prepared statements, which Supabase's transaction pooler can't keep.
+        # check: test each connection before use, since the pooler closes idle ones.
+        self.pool = ConnectionPool(conninfo, min_size=1, max_size=max_connections, timeout=20, max_idle=300,
+                                   kwargs={"prepare_threshold": None, "connect_timeout": 10},
+                                   check=ConnectionPool.check_connection, name="duty-store", open=True)
+        self._teams_cache: tuple[float, list[dict]] = (0.0, [])
+        self._lock = threading.Lock()
+
+    def close(self) -> None:
+        self.pool.close()
+
+    def _q(self, text: str) -> sql.Composed:
+        """SQL with {s} replaced by the quoted schema name."""
+        return sql.SQL(text).format(s=sql.Identifier(self.schema))
+
+    # ---- staffs and rosters ------------------------------------------------------------------------------------
+    def teams(self) -> list[dict]:
+        with self._lock:
+            fetched_at, teams = self._teams_cache
+            if teams and time.monotonic() - fetched_at < TEAMS_CACHE_SECONDS:
+                return [dict(t) for t in teams]
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q(
+                "select id, area, name, buildings, staff_size, weekday_coverage, weekend_coverage, note, demo_fill "
+                "from {s}.staffs order by sort_order, id")).fetchall()
+        cols = ("id", "area", "name", "buildings", "staff_size", "weekday_coverage", "weekend_coverage", "note",
+                "demo_fill")
+        teams = [dict(zip(cols, r)) for r in rows]
+        for t in teams:
+            t["buildings"] = list(t["buildings"] or [])
+            if t["note"] is None:
+                del t["note"]
+        with self._lock:
+            self._teams_cache = (time.monotonic(), teams)
+        return [dict(t) for t in teams]
+
+    def _load_roster(self, team_id):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q("select name from {s}.ras where team_id = %s and active order by id"),
+                                (team_id,)).fetchall()
+        return [r[0] for r in rows]
+
+    def _add_ras(self, team_id, names):
+        with self.pool.connection() as conn, conn.cursor() as cur:
+            cur.executemany(self._q("insert into {s}.ras (team_id, name) values (%s, %s) "
+                                    "on conflict (team_id, name) do nothing"),
+                            [(team_id, n) for n in names])
+
+    def _ra_ids(self, conn, team_id: str) -> dict[str, int]:
+        rows = conn.execute(self._q("select name, id from {s}.ras where team_id = %s"), (team_id,)).fetchall()
+        return dict(rows)
+
+    # ---- availability ------------------------------------------------------------------------------------------
+    def _load_marks(self, team_id, ym):
+        dates = ym_dates(ym)
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q(
+                "select r.name, a.night, a.mark from {s}.availability a join {s}.ras r on r.id = a.ra_id "
+                "where a.team_id = %s and a.night between %s and %s"), (team_id, dates[0], dates[-1])).fetchall()
+        return {(name, night): mark for name, night, mark in rows}
+
+    def _load_submissions(self, team_id, ym):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q(
+                "select r.name, s.submitted_at, s.source from {s}.submissions s join {s}.ras r on r.id = s.ra_id "
+                "where s.team_id = %s and s.ym = %s and r.active"), (team_id, ym)).fetchall()
+        return {name: (at, src) for name, at, src in rows}
+
+    def _save_submission(self, team_id, ym, ra, marks, source, overwrite=True):
+        with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            row = cur.execute(self._q("select id from {s}.ras where team_id = %s and name = %s and active"),
+                              (team_id, ra)).fetchone()
+            if row is None:
+                raise ValueError(f"{ra} is not on the roster of {team_id}")
+            ra_id = row[0]
+            cur.execute(self._q("insert into {s}.months (team_id, ym) values (%s, %s) on conflict do nothing"),
+                        (team_id, ym))
+            if overwrite:
+                mark_sql = ("insert into {s}.availability (team_id, ra_id, night, mark) values (%s, %s, %s, %s) "
+                            "on conflict (ra_id, night) do update set mark = excluded.mark, updated_at = now()")
+                sub_sql = ("insert into {s}.submissions (team_id, ym, ra_id, source) values (%s, %s, %s, %s) "
+                           "on conflict (ra_id, ym) do update set submitted_at = now(), source = excluded.source")
+            else:
+                mark_sql = ("insert into {s}.availability (team_id, ra_id, night, mark) values (%s, %s, %s, %s) "
+                            "on conflict do nothing")
+                sub_sql = ("insert into {s}.submissions (team_id, ym, ra_id, source) values (%s, %s, %s, %s) "
+                           "on conflict do nothing")
+            cur.executemany(self._q(mark_sql), [(team_id, ra_id, d, v) for d, v in sorted(marks.items())])
+            cur.execute(self._q(sub_sql), (team_id, ym, ra_id, source))
+
+    # ---- published months --------------------------------------------------------------------------------------
+    def _assignments_and_balances(self, conn, team_id, ym, roster_ids):
+        names = {i: n for n, i in self._ra_ids(conn, team_id).items()}
+        assignments = {d: [] for d in ym_dates(ym)}
+        rows = conn.execute(self._q(
+            "select night, ra_id from {s}.assignments where team_id = %s and ym = %s "
+            "order by night, array_position(%s::bigint[], ra_id)"), (team_id, ym, roster_ids)).fetchall()
+        for night, ra_id in rows:
+            assignments.setdefault(night, []).append(names[ra_id])
+        rows = conn.execute(self._q("select ra_id, category, balance from {s}.balances where team_id = %s and ym = %s"),
+                            (team_id, ym)).fetchall()
+        balances = {(names[ra_id], cat): float(bal) for ra_id, cat, bal in rows}
+        return names, assignments, balances
+
+    def _load_prior(self, team_id, ym):
+        with self.pool.connection() as conn:
+            row = conn.execute(self._q("select roster from {s}.schedules where team_id = %s and ym = %s"),
+                               (team_id, ym)).fetchone()
+            if row is None:
+                return None
+            _, assignments, balances = self._assignments_and_balances(conn, team_id, ym, row[0])
+        return assignments, balances
+
+    def _load_published(self, team_id, ym):
+        with self.pool.connection() as conn:
+            row = conn.execute(self._q(
+                "select roster, coverage, availability, result, carried_from, published_at "
+                "from {s}.schedules where team_id = %s and ym = %s"), (team_id, ym)).fetchone()
+            if row is None:
+                return None
+            roster_ids, coverage, availability, result, carried_from, published_at = row
+            names, assignments, balances = self._assignments_and_balances(conn, team_id, ym, roster_ids)
+        return {
+            "ras": [names[i] for i in roster_ids],
+            "coverage": {date.fromisoformat(d): n for d, n in coverage.items()},
+            "availability": {(names[int(i)], date.fromisoformat(d)): v
+                             for i, marks in availability.items() for d, v in marks.items()},
+            "assignments": assignments,
+            "result": decode_result(result),
+            "balances": balances,
+            "carried_from": carried_from,
+            "published_at": published_at,
+        }
+
+    def _save_published(self, team_id, ym, record):
+        with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            ids = self._ra_ids(conn, team_id)
+            unknown = sorted(set(record["ras"]) - set(ids))
+            if unknown:
+                raise ValueError(f"not on the roster of {team_id}: {', '.join(unknown)}")
+            availability: dict[str, dict[str, str]] = {}
+            for (r, d), v in record["availability"].items():
+                if r in record["ras"]:
+                    availability.setdefault(str(ids[r]), {})[d.isoformat()] = v
+            # Replacing an earlier version: its assignments and balances are deleted with it (on delete cascade).
+            cur.execute(self._q("delete from {s}.schedules where team_id = %s and ym = %s"), (team_id, ym))
+            cur.execute(self._q("insert into {s}.months (team_id, ym) values (%s, %s) on conflict do nothing"),
+                        (team_id, ym))
+            cur.execute(self._q(
+                "insert into {s}.schedules (team_id, ym, roster, coverage, availability, result, carried_from) "
+                "values (%s, %s, %s, %s, %s, %s, %s)"),
+                (team_id, ym, [ids[r] for r in record["ras"]],
+                 Jsonb({d.isoformat(): n for d, n in record["coverage"].items()}),
+                 Jsonb(availability), Jsonb(encode_result(record["result"])), record["carried_from"]))
+            cur.executemany(self._q("insert into {s}.assignments (team_id, ym, night, ra_id) values (%s, %s, %s, %s)"),
+                            [(team_id, ym, d, ids[r]) for d, rs in sorted(record["assignments"].items()) for r in rs])
+            cur.executemany(self._q(
+                "insert into {s}.balances (team_id, ym, ra_id, category, balance) values (%s, %s, %s, %s, %s)"),
+                [(team_id, ym, ids[r], c, round(b, 4)) for (r, c), b in sorted(record["balances"].items())])

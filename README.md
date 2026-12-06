@@ -12,7 +12,8 @@ MGT 4170 final project.
 
 ```
 app.py                  Shiny for Python app (GRD and RA views), skeleton for the proof of concept
-demo_store.py           in-memory stand-in for the database, with made-up RAs and availability
+stores/                 data layer: Supabase Postgres (postgres.py) or in memory (memory.py), same behavior
+db/                     database tables (schema.sql) and setup script (setup.py); see db/README.md
 ui_helpers.py           calendar and availability-grid HTML, page CSS
 scheduler/model.py      CP-SAT model: hard rules, staged fairness priorities, uncovered-night diagnosis
 scheduler/ledger.py     independent rule checker, fairness ledger, calendar and GRD-table printouts
@@ -32,7 +33,8 @@ data/private/           real data, ignored by git
 shiny run app.py --port 8765            # the app, at http://localhost:8765
 python examples/sept_oct_example.py      # two-month fairness example, 5 RAs
 python examples/good_counsel_example.py  # Good Counsel Staff, Oct -> Nov 2026, real calendar, Groq note
-python -m pytest -q
+python -m pytest -q                      # also tests the database when DATABASE_URL is set
+python db/setup.py                       # one-time database setup (needs DATABASE_URL)
 ```
 
 The Groq note needs `GROQ_API_KEY`: a secret on Connect Cloud, or locally a `.env` file in this folder containing

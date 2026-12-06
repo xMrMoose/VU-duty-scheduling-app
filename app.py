@@ -4,8 +4,8 @@ GRD tab: pick area, staff and month; track submissions; run the OR-Tools optimiz
 table and rule checks; ask Groq for a summary; publish.
 RA tab: mark availability for a month and see the published calendar.
 
-Sign-in (Supabase), the database, lock/re-run and edits after publishing come next. For now, an in-memory store
-(demo_store.py) holds made-up RAs and availability.
+Data lives in Supabase Postgres when DATABASE_URL is set (see db/README.md), otherwise in memory (lost on restart).
+Sign-in, lock/re-run and edits after publishing come next. All RA names in the demo are made up.
 
 Run locally from this folder:  shiny run app.py --reload
 """
@@ -14,16 +14,18 @@ from __future__ import annotations
 import pandas as pd
 from shiny import App, reactive, render, req, ui
 
-from demo_store import CAMPUS, DEMO_STAFF_SIZE, EXTRA_WEEKEND, MONTHS, STORE, month_label, roster
-from scheduler.catalog import missing_setup, staff_team
+from scheduler.catalog import missing_setup
 from scheduler.explain import build_facts, write_note
 from scheduler.ledger import check_rules
 from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, category
+from stores import CAMPUS, DEMO_STAFF_SIZE, EXTRA_WEEKEND, MONTHS, make_store, month_label
 from ui_helpers import CSS, DAY_NAMES, availability_html, calendar_html
+
+STORE = make_store()
 
 AREAS = [a["name"] for a in CAMPUS["areas"]]
 # Only staffs with both coverage counts can be scheduled; the rest are listed as not ready on the GRD tab.
-READY_TEAMS = [t for t in CAMPUS["staff_teams"] if not missing_setup(t)]
+READY_TEAMS = [t for t in STORE.teams() if not missing_setup(t)]
 STAFF_CHOICES = {t["id"]: f"{t['name']} ({t['area']})" for t in READY_TEAMS}
 MONTH_CHOICES = {ym: month_label(ym) for ym in MONTHS}
 MARK_CHOICES = {PREFERRED: "Preferred", AVAILABLE: "Available", UNAVAILABLE: "Unavailable"}
@@ -108,7 +110,7 @@ def server(input, output, session):
     @reactive.calc
     def team():
         req(input.staff())
-        return staff_team(input.staff())
+        return STORE.team(input.staff())
 
     @reactive.calc
     def key():
@@ -120,14 +122,14 @@ def server(input, output, session):
         d = draft()
         if d and d["key"] == key():
             return {**d, "status": "draft"}
-        pub = STORE.published.get(key())
+        pub = STORE.published(team(), input.month())
         return {**pub, "status": "published"} if pub else None
 
     @render.ui
     def staff_card():
         not_ready = [ui.tags.small(f"Not ready: {t['name']} (missing {' and '.join(missing_setup(t))})",
                                    class_="d-block text-muted mt-1")
-                     for t in CAMPUS["staff_teams"] if t["area"] == input.area() and missing_setup(t)]
+                     for t in STORE.teams() if t["area"] == input.area() and missing_setup(t)]
         if not input.staff():
             return ui.div(ui.p("This area's staff breakdown hasn't been loaded yet.", class_="text-muted"), *not_ready)
         t = team()
@@ -149,11 +151,10 @@ def server(input, output, session):
     def submissions():
         changed()
         t, ym = team(), input.month()
-        STORE.marks_for(t, ym)
-        done = STORE.submitted[(t["id"], ym)]
+        done = STORE.submissions(t, ym)
         items = [ui.tags.li(f"{r}: " + (f"submitted {done[r]}" if done.get(r) not in (None, "demo data")
                                         else "submitted (demo data)" if r in done else "not yet"))
-                 for r in roster(t)]
+                 for r in STORE.roster(t)]
         return ui.tags.ul(*items, class_="small ps-3 mb-0")
 
     @reactive.effect
@@ -174,7 +175,11 @@ def server(input, output, session):
         if not d or d["key"] != key():
             ui.notification_show("Run the optimizer for this staff and month first.", type="warning")
             return
-        STORE.publish(d)
+        try:
+            STORE.publish(d)
+        except Exception as e:      # database unreachable or a save failed: nothing was published
+            ui.notification_show(f"Publishing failed, nothing was saved: {e}", type="error", duration=None)
+            return
         draft.set(None)
         bump()
         ui.notification_show(f"Published {month_label(input.month())}. Next month will carry these balances forward.",
@@ -284,14 +289,14 @@ def server(input, output, session):
     @reactive.effect
     @reactive.event(input.ra_staff)
     def _ra_names():
-        names = roster(staff_team(input.ra_staff()))
+        names = STORE.roster(STORE.team(input.ra_staff()))
         ui.update_select("ra_name", choices=names, selected=names[0])
 
     @reactive.calc
     def ra_frame():
         req(input.ra_name())
-        t = staff_team(input.ra_staff())
-        req(input.ra_name() in roster(t))
+        t = STORE.team(input.ra_staff())
+        req(input.ra_name() in STORE.roster(t))
         dates, cov = STORE.month_frame(t, input.ra_month())
         return t, dates, cov
 
@@ -325,7 +330,7 @@ def server(input, output, session):
         if cells:
             rows.append(ui.tags.tr(*cells, *[ui.tags.td(class_="out") for _ in range(7 - len(cells))]))
         head = ui.tags.tr(*[ui.tags.th(n) for n in DAY_NAMES])
-        done = STORE.submitted.get((t["id"], input.ra_month()), {}).get(me)
+        done = STORE.submissions(t, input.ra_month()).get(me)
         return ui.div(
             ui.p(ui.tags.small(f"{month_label(input.ra_month())}. Last submitted: {done or 'not yet'}."),
                  class_="text-muted"),
@@ -345,7 +350,11 @@ def server(input, output, session):
     def _submit():
         t, dates, cov = ra_frame()
         ra_marks = {d: input[field_id(d)]() for d in dates if cov[d] > 0}
-        STORE.submit(t, input.ra_month(), input.ra_name(), ra_marks)
+        try:
+            STORE.submit(t, input.ra_month(), input.ra_name(), ra_marks)
+        except Exception as e:      # database unreachable or a save failed: nothing was saved
+            ui.notification_show(f"Submitting failed, nothing was saved: {e}", type="error", duration=None)
+            return
         bump()
         p = sum(v == PREFERRED for v in ra_marks.values())
         u = sum(v == UNAVAILABLE for v in ra_marks.values())
@@ -355,7 +364,7 @@ def server(input, output, session):
     def ra_published():
         changed()
         t, _, _ = ra_frame()
-        pub = STORE.published.get((t["id"], input.ra_month()))
+        pub = STORE.published(t, input.ra_month())
         if not pub:
             return ui.p("Not published yet. Your GRD publishes the calendar after running the optimizer.",
                         class_="text-muted")

@@ -1,0 +1,221 @@
+"""Shared logic for the app's data stores.
+
+The app talks to one store object. MemoryStore (stores/memory.py) keeps everything in memory, and is used for the tests
+and when no database is set up. PostgresStore (stores/postgres.py) keeps everything in Supabase Postgres. Both get
+their behavior from BaseStore, so they act the same; they differ only in the _load and _save methods.
+
+All RA names here are made up. Demo rosters and demo availability are generated for staffs with demo_fill on.
+"""
+from __future__ import annotations
+
+import random
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from scheduler.catalog import extra_weekend_nights, load_campus, load_hall_calendar, month_coverage, month_dates
+from scheduler.ledger import month_ledger
+from scheduler.model import AVAILABLE, CATEGORIES, PREFERRED, UNAVAILABLE, MonthInput, category, solve
+
+CAMPUS = load_campus()
+HALL_CAL = load_hall_calendar()
+EXTRA_WEEKEND = extra_weekend_nights(HALL_CAL)
+MONTHS = ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03", "2027-04"]
+NAME_POOL = ["Ana", "Brooke", "Chris", "Diego", "Emma", "Finn", "Gia", "Hugo", "Iris", "Jay", "Kai", "Lena",
+             "Milo", "Nora", "Owen", "Pia"]
+DEMO_STAFF_SIZE = 8   # demo roster size for staffs whose real size isn't provided yet
+LOCAL_TZ = ZoneInfo("America/New_York")
+MARKS = (PREFERRED, AVAILABLE, UNAVAILABLE)
+SOURCES = ("ra", "grd", "demo")
+
+
+def month_label(ym: str) -> str:
+    return datetime.strptime(ym, "%Y-%m").strftime("%B %Y")
+
+
+def prev_ym(ym: str) -> str:
+    y, m = map(int, ym.split("-"))
+    return f"{y - 1}-12" if m == 1 else f"{y}-{m - 1:02d}"
+
+
+def ym_dates(ym: str) -> list[date]:
+    y, m = map(int, ym.split("-"))
+    return month_dates(y, m)
+
+
+def fmt_time(dt: datetime) -> str:
+    """A saved time as Villanova sees it, e.g. "Dec 06 03:15 PM"."""
+    return dt.astimezone(LOCAL_TZ).strftime("%b %d %I:%M %p")
+
+
+def demo_roster(team: dict) -> list[str]:
+    size = team.get("staff_size") or DEMO_STAFF_SIZE
+    if team["id"] == "east-good-counsel":
+        return NAME_POOL[:size]
+    return sorted(random.Random(team["id"]).sample(NAME_POOL, size))
+
+
+def demo_marks(team_id: str, ym: str, ra: str, dates: list[date], cov: dict[date, int]) -> dict[date, str]:
+    """Made-up availability for one RA and month: about 25% Preferred, 15% Unavailable. Same input, same output."""
+    rng = random.Random(f"{team_id}:{ym}:{ra}")
+    marks = {}
+    for d in dates:
+        if cov[d] == 0:
+            continue                          # break nights are not part of the form
+        u = rng.random()
+        marks[d] = PREFERRED if u < 0.25 else UNAVAILABLE if u >= 0.85 else AVAILABLE
+    if team_id == "east-good-counsel" and ym == "2026-10" and ra == "Diego":
+        for d in marks:                       # demo story: Diego away every October weekend
+            if category(d, EXTRA_WEEKEND) == "weekend":
+                marks[d] = UNAVAILABLE
+    return marks
+
+
+def balances_from_ledger(ras: list[str], ledger: dict) -> dict[tuple[str, str], float]:
+    return {(r, c): ledger[r]["balance"][c] for r in ras for c in CATEGORIES}
+
+
+class BaseStore:
+    """The app's data operations. Subclasses provide storage through the _load and _save methods."""
+
+    # ---- storage, provided by subclasses -----------------------------------------------------------------------
+    def teams(self) -> list[dict]:
+        """Every staff, in catalog order: id, area, name, buildings, staff_size, weekday_coverage, weekend_coverage,
+        note, demo_fill."""
+        raise NotImplementedError
+
+    def _load_roster(self, team_id: str) -> list[str]:
+        raise NotImplementedError
+
+    def _add_ras(self, team_id: str, names: list[str]) -> None:
+        """Add RAs to a roster. Names already there are left alone."""
+        raise NotImplementedError
+
+    def _load_marks(self, team_id: str, ym: str) -> dict[tuple[str, date], str]:
+        raise NotImplementedError
+
+    def _load_submissions(self, team_id: str, ym: str) -> dict[str, tuple[datetime, str]]:
+        """{ra: (submitted_at, source)}"""
+        raise NotImplementedError
+
+    def _save_submission(self, team_id: str, ym: str, ra: str, marks: dict[date, str], source: str,
+                         overwrite: bool = True) -> None:
+        """Save one RA's marks for a month and record the submission, together. With overwrite=False nothing that
+        already exists is changed (used for demo data, so it can never replace a real submission)."""
+        raise NotImplementedError
+
+    def _load_prior(self, team_id: str, ym: str) -> tuple[dict[date, list[str]], dict[tuple[str, str], float]] | None:
+        """A published month's final assignments and end-of-month balances, or None if it isn't published."""
+        raise NotImplementedError
+
+    def _load_published(self, team_id: str, ym: str) -> dict | None:
+        """A published month as saved: ras, coverage, availability, assignments, result (without assignments),
+        balances, carried_from, published_at. None if it isn't published."""
+        raise NotImplementedError
+
+    def _save_published(self, team_id: str, ym: str, record: dict) -> None:
+        """Save a published month, replacing any earlier version, all at once or not at all."""
+        raise NotImplementedError
+
+    # ---- staffs and rosters ------------------------------------------------------------------------------------
+    def team(self, team_id: str) -> dict:
+        for t in self.teams():
+            if t["id"] == team_id:
+                return t
+        raise KeyError(f"no staff with id {team_id!r}")
+
+    def roster(self, team: dict) -> list[str]:
+        names = self._load_roster(team["id"])
+        if not names and team.get("demo_fill"):
+            self._add_ras(team["id"], demo_roster(team))
+            names = self._load_roster(team["id"])
+        return names
+
+    # ---- availability ------------------------------------------------------------------------------------------
+    def month_frame(self, team: dict, ym: str) -> tuple[list[date], dict[date, int]]:
+        dates = ym_dates(ym)
+        return dates, month_coverage(team, dates, HALL_CAL)
+
+    def _fill_demo(self, team: dict, ym: str) -> dict[str, tuple[datetime, str]]:
+        """For demo staffs, give every RA who hasn't submitted made-up availability. Returns the submissions."""
+        subs = self._load_submissions(team["id"], ym)
+        if not team.get("demo_fill"):
+            return subs
+        missing = [r for r in self.roster(team) if r not in subs]
+        if missing:
+            dates, cov = self.month_frame(team, ym)
+            for r in missing:
+                self._save_submission(team["id"], ym, r, demo_marks(team["id"], ym, r, dates, cov), "demo",
+                                      overwrite=False)
+            subs = self._load_submissions(team["id"], ym)
+        return subs
+
+    def marks_for(self, team: dict, ym: str) -> dict[tuple[str, date], str]:
+        self._fill_demo(team, ym)
+        return self._load_marks(team["id"], ym)
+
+    def submissions(self, team: dict, ym: str) -> dict[str, str]:
+        """{ra: "demo data" or the time they submitted} for everyone who has submitted."""
+        subs = self._fill_demo(team, ym)
+        return {r: "demo data" if src == "demo" else fmt_time(at) for r, (at, src) in subs.items()}
+
+    def missing_submissions(self, team: dict, ym: str) -> list[str]:
+        done = self.submissions(team, ym)
+        return [r for r in self.roster(team) if r not in done]
+
+    def submit(self, team: dict, ym: str, ra: str, marks: dict[date, str], source: str = "ra") -> None:
+        """Save an RA's marks for every open night of the month."""
+        if ra not in self.roster(team):
+            raise ValueError(f"{ra} is not on the {team['name']} roster")
+        if source not in SOURCES:
+            raise ValueError(f"unknown source {source!r}")
+        dates, cov = self.month_frame(team, ym)
+        open_nights = {d for d in dates if cov[d] > 0}
+        if set(marks) != open_nights:
+            raise ValueError(f"marks must cover exactly the {len(open_nights)} open nights of {month_label(ym)}")
+        if any(v not in MARKS for v in marks.values()):
+            raise ValueError("each mark must be P, A or U")
+        self._save_submission(team["id"], ym, ra, marks, source, overwrite=True)
+
+    # ---- scheduling --------------------------------------------------------------------------------------------
+    def month_input(self, team: dict, ym: str) -> tuple[MonthInput, str | None]:
+        dates, cov = self.month_frame(team, ym)
+        prior = self._load_prior(team["id"], prev_ym(ym))
+        inp = MonthInput(self.roster(team), dates, self.marks_for(team, ym), cov,
+                         prior_assignments=prior[0] if prior else {},
+                         prior_balance=prior[1] if prior else {},
+                         extra_weekend=EXTRA_WEEKEND)
+        return inp, (prev_ym(ym) if prior else None)
+
+    def run(self, team: dict, ym: str) -> dict:
+        inp, carried = self.month_input(team, ym)
+        result = solve(inp)
+        return {"key": (team["id"], ym), "inp": inp, "result": result,
+                "ledger": month_ledger(inp, result["assignments"]), "carried_from": carried}
+
+    def publish(self, draft: dict) -> None:
+        team_id, ym = draft["key"]
+        inp, result = draft["inp"], draft["result"]
+        self._save_published(team_id, ym, {
+            "ras": list(inp.ras),
+            "coverage": dict(inp.coverage),
+            "availability": dict(inp.availability),
+            "assignments": {d: list(result["assignments"].get(d, [])) for d in inp.dates},
+            "result": {k: v for k, v in result.items() if k != "assignments"},
+            "balances": balances_from_ledger(inp.ras, draft["ledger"]),
+            "carried_from": draft.get("carried_from"),
+        })
+
+    def published(self, team: dict, ym: str) -> dict | None:
+        """A published month, shaped like a draft from run(), plus balances and published_at."""
+        rec = self._load_published(team["id"], ym)
+        if rec is None:
+            return None
+        prior = self._load_prior(team["id"], prev_ym(ym))
+        inp = MonthInput(rec["ras"], ym_dates(ym), rec["availability"], rec["coverage"],
+                         prior_assignments=prior[0] if prior else {},
+                         prior_balance=prior[1] if prior else {},
+                         extra_weekend=EXTRA_WEEKEND)
+        result = {**rec["result"], "assignments": rec["assignments"]}
+        return {"key": (team["id"], ym), "inp": inp, "result": result,
+                "ledger": month_ledger(inp, rec["assignments"]), "balances": rec["balances"],
+                "carried_from": rec["carried_from"], "published_at": fmt_time(rec["published_at"])}

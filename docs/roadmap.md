@@ -34,21 +34,31 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 - [ ] Add a `.env` file in the project folder with `GROQ_API_KEY=...` (for the AI summary)
 - [ ] Ask the GRD for any remaining inputs: when regular duty starts at move-in, and which nights need extra coverage
       (if no answer by Monday, leave them out and note it in the report)
-## Phase 1: Deploy the current app first (Sun)
+## Phase 1: Deploy the current app first (Sun) ✅ done Dec 6
 
-- [ ] Deploy this repo to Posit Connect Cloud (free plan, from the public GitHub repo)
-- [ ] Add `GROQ_API_KEY` as a secret variable
-- [ ] Confirm the live URL works, including on a phone, and post the link in the group chat
+Live app: https://jkarst-vu-duty-scheduling-app.share.connect.posit.cloud
+
+- [x] Deploy this repo to Posit Connect Cloud (free plan, from the public GitHub repo)
+- [x] Add `GROQ_API_KEY` as a secret variable
+- [x] Confirm the live URL works: the optimizer, the Groq summary (its check passes) and the RA form all work
+- [ ] Check it on a phone, and post the link in the group chat
 
 ## Phase 2: Database on Supabase (Sun to Mon morning), critical path
 
-- [ ] Create the Supabase project. Put the URL and service-role key in `.env` and Connect Cloud secrets
-- [ ] Tables, each with a team ID: areas, staffs, RAs (roster), months, availability, assignments, published schedules,
-      invite tokens
-- [ ] Load `data/campus.json` and the hall calendar
-- [ ] Write a data layer with the same functions as `demo_store.py`, so `app.py` changes as little as possible
-- [ ] Carry-forward balances read from published schedules in the database
-- [ ] Add `supabase` to `requirements.txt`
+Setup and table reference: [db/README.md](../db/README.md).
+
+- [x] Create the Supabase project. `DATABASE_URL` (Session pooler connection string) is in the local `.env`
+- [x] Tables in a private `duty` schema, each with a team ID: staffs, RAs (roster), months, availability, submissions,
+      published schedules, assignments, balances. Row-level security on; Supabase's web API roles have no access
+      (invite tokens are added in Phase 3)
+- [x] Load `data/campus.json` (`python db/setup.py`). The hall calendar stays a file in the repo (public, changes once
+      a year)
+- [x] Data layer in `stores/`: Postgres when `DATABASE_URL` is set, otherwise in memory; `app.py` uses it everywhere
+- [x] Carry-forward balances read from published schedules in the database
+- [x] `psycopg`, `psycopg-pool` and `tzdata` in `requirements.txt`
+- [x] Tests: 22 pass against memory and the database, including "a failed publish saves nothing"; data survives an
+      app restart
+- [ ] Add `DATABASE_URL` as a Connect Cloud secret variable, merge to `main`, and confirm the live app uses the database
 
 ## Phase 3: Sign-in and invite links (Mon), needs Phase 2
 
