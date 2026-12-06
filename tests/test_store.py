@@ -183,3 +183,45 @@ def test_result_json_round_trip():
     }
     import json
     assert decode_result(json.loads(json.dumps(encode_result(result)))) == result
+
+
+def test_target_date_and_submission_tracking(store):
+    gc = store.team(GC)
+    store.roster(gc)                                     # seed the demo roster
+    real = {**gc, "demo_fill": False}                    # act like a real staff: no made-up availability
+    ym = "2026-12"
+    assert store.target_date(real, ym) is None
+    store.set_target_date(real, ym, date(2026, 11, 20))
+    assert reopen(store).target_date(real, ym) == date(2026, 11, 20)
+    store.set_target_date(real, ym, date(2026, 11, 22))  # changing it replaces the old date
+    assert store.target_date(real, ym) == date(2026, 11, 22)
+
+    nights = open_nights(store, real, ym)
+    store.submit(real, ym, "Ana", {d: AVAILABLE for d in nights})                    # submitted today: late
+    store.submit(real, ym, "Brooke", {d: PREFERRED for d in nights}, source="grd")   # entered by the GRD
+    st = store.submission_status(real, ym, today=date(2026, 11, 25))
+    rows = {x["ra"]: x for x in st["rows"]}
+    assert st["target"] == date(2026, 11, 22) and (st["done"], st["total"]) == (2, 6)
+    assert rows["Ana"]["submitted"] and rows["Ana"]["late"] and rows["Ana"]["source"] == "ra"
+    assert rows["Brooke"]["source"] == "grd"
+    assert not rows["Chris"]["submitted"] and rows["Chris"]["overdue"]
+    early = store.submission_status(real, ym, today=date(2026, 11, 21))
+    assert not any(x["overdue"] for x in early["rows"])
+    assert store.missing_submissions(real, ym) == ["Chris", "Diego", "Emma", "Finn"]
+    store.set_target_date(real, ym, None)
+    assert store.target_date(real, ym) is None
+
+
+def test_run_keeps_locks_and_blocks(store):
+    gc = store.team(GC)
+    first = store.run(gc, "2026-11")["result"]["assignments"]
+    nights = sorted(d for d, rs in first.items() if rs)
+    d1, d2 = nights[3], nights[10]
+    keep = next(r for r in store.roster(gc) if r not in first[d1] and (r, d1) in
+                {k for k, v in store.marks_for(gc, "2026-11").items() if v != UNAVAILABLE})
+    drop = first[d2][0]
+    d = store.run(gc, "2026-11", locked={(keep, d1)}, blocked={(drop, d2)})
+    assert keep in d["result"]["assignments"][d1] and drop not in d["result"]["assignments"][d2]
+    assert d["inp"].locked == {(keep, d1)} and d["inp"].blocked == {(drop, d2)}
+    store.publish(d)                                     # a run with locks publishes like any other
+    assert keep in reopen(store).published(gc, "2026-11")["result"]["assignments"][d1]

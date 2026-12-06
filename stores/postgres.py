@@ -105,6 +105,18 @@ class PostgresStore(BaseStore):
                 "where a.team_id = %s and a.night between %s and %s"), (team_id, dates[0], dates[-1])).fetchall()
         return {(name, night): mark for name, night, mark in rows}
 
+    def _load_target(self, team_id, ym):
+        with self.pool.connection() as conn:
+            row = conn.execute(self._q("select target_date from {s}.months where team_id = %s and ym = %s"),
+                               (team_id, ym)).fetchone()
+        return row[0] if row else None
+
+    def _save_target(self, team_id, ym, target):
+        with self.pool.connection() as conn:
+            conn.execute(self._q(
+                "insert into {s}.months (team_id, ym, target_date) values (%s, %s, %s) "
+                "on conflict (team_id, ym) do update set target_date = excluded.target_date"), (team_id, ym, target))
+
     def _load_submissions(self, team_id, ym):
         with self.pool.connection() as conn:
             rows = conn.execute(self._q(

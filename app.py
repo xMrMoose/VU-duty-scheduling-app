@@ -1,8 +1,9 @@
 """RA Duty Scheduler: Shiny for Python app.
 
 Everyone signs in. What a person sees depends on their account:
-- GRD: build schedule (pick staff and month, track submissions, run the OR-Tools optimizer, review the calendar,
-  fairness table and rule checks, ask Groq for a summary, publish) and team setup (roster, invite link, reset links).
+- GRD: build schedule (pick staff and month, set a target date and track submissions, enter availability for an RA,
+  run the OR-Tools optimizer, review the calendar, fairness table and rule checks, lock or block RA-nights and re-run,
+  ask Groq for a summary, publish) and team setup (roster, invite link, reset links).
 - RA: mark their own availability for a month and see the published calendar.
 - Invite links (?join=...) and reset links (?reset=...) open a join or set-password form instead of sign-in.
 
@@ -15,6 +16,7 @@ Run locally from this folder:  shiny run app.py --reload
 from __future__ import annotations
 
 import secrets
+from datetime import date
 from urllib.parse import parse_qs
 
 import pandas as pd
@@ -24,7 +26,7 @@ from accounts import AccountService, AuthError, FakeAuth, make_auth
 from scheduler.catalog import missing_setup
 from scheduler.explain import build_facts, write_note
 from scheduler.ledger import check_rules
-from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, category
+from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, LockConflict, category
 from stores import CAMPUS, DEMO_STAFF_SIZE, EXTRA_WEEKEND, MONTHS, make_store, month_label
 from ui_helpers import CSS, DAY_NAMES, availability_html, calendar_html
 
@@ -59,9 +61,14 @@ APP_CSS = """
 .auth-card { max-width:460px; margin:28px auto; }
 .link-box { display:flex; gap:6px; }
 .roster td, .roster th { font-size:.85rem; padding:4px 8px; }
+.target-row .form-group { margin-bottom:0; }
 """
 APP_JS = """
 Shiny.addCustomMessageHandler('clean_url', function(m) { history.replaceState(null, '', location.pathname); });
+document.addEventListener('click', function(e) {
+  var c = e.target.closest('.cal.edit .chip[data-ra]');
+  if (c) { Shiny.setInputValue('chip_pick', {ra: c.dataset.ra, date: c.dataset.date}, {priority: 'event'}); }
+});
 function copyField(id) {
   var el = document.getElementById(id); el.select();
   if (navigator.clipboard) { navigator.clipboard.writeText(el.value); }
@@ -77,6 +84,33 @@ app_ui = ui.page_fluid(
     ui.div("MGT 4170 student project. Not an official Villanova University application.", class_="app-footer"),
     ui.tags.script(APP_JS),
 )
+
+
+def field_id(d, prefix):
+    return f"{prefix}_{d:%Y%m%d}"
+
+
+def mark_grid(dates, cov, selected, prefix):
+    """A month grid with a Preferred/Available/Unavailable select on every open night. Break nights aren't asked."""
+    cells = [ui.tags.td(class_="out") for _ in range((dates[0].weekday() + 1) % 7)]
+    rows = []
+    for d in dates:
+        if cov[d] == 0:
+            cells.append(ui.tags.td(ui.div(str(d.day), class_="day"),
+                                    ui.div("Break, scheduled separately", class_="brk-label"), class_="brk"))
+        else:
+            cells.append(ui.tags.td(
+                ui.div(str(d.day), class_="day"),
+                ui.input_select(field_id(d, prefix), "", MARK_CHOICES, selected=selected.get(d, AVAILABLE)),
+                class_="wkend" if category(d, EXTRA_WEEKEND) == "weekend" else "",
+            ))
+        if len(cells) == 7:
+            rows.append(ui.tags.tr(*cells))
+            cells = []
+    if cells:
+        rows.append(ui.tags.tr(*cells, *[ui.tags.td(class_="out") for _ in range(7 - len(cells))]))
+    head = ui.tags.tr(*[ui.tags.th(n) for n in DAY_NAMES])
+    return ui.tags.table(ui.tags.thead(head), ui.tags.tbody(*rows), class_="cal raform")
 
 
 # ---------------- page layouts ----------------
@@ -148,7 +182,10 @@ def grd_ui(w):
             ui.input_select("month", "Month", MONTH_CHOICES, selected="2026-11"),
             ui.output_ui("staff_card"),
             ui.h6("Availability submissions", class_="mt-2"),
+            ui.output_ui("target_box"),
             ui.output_ui("submissions"),
+            ui.input_action_button("grd_enter_btn", "Enter availability for an RA",
+                                   class_="btn-sm btn-outline-secondary"),
             width=320,
         ),
         ui.div(
@@ -159,7 +196,8 @@ def grd_ui(w):
         ),
         ui.output_ui("status"),
         ui.navset_card_underline(
-            ui.nav_panel("Schedule", ui.output_ui("calendar"), ui.output_ui("fairness_head"),
+            ui.nav_panel("Schedule", ui.output_ui("calendar"), ui.output_ui("holds_form"), ui.output_ui("holds_list"),
+                         ui.output_ui("fairness_head"),
                          ui.output_data_frame("fairness"), ui.output_ui("checks")),
             ui.nav_panel("AI summary", ui.output_ui("note")),
             ui.nav_panel("Availability (all RAs)", ui.output_ui("availability")),
@@ -226,6 +264,8 @@ def server(input, output, session):
     new_reset = reactive.value(None)   # {"team": id, "name": ..., "url": ...}
     pending = reactive.value(None)     # ("unclaim" or "remove", team_id, name) waiting for confirmation
     link_done = reactive.value(False)  # True once someone signed in this visit: the address-bar link is spent
+    holds = reactive.value({})         # {(team_id, ym): {"locked": frozenset, "blocked": frozenset}} for the next run
+    picked = reactive.value(None)      # (ra, date) whose calendar chip was clicked
 
     def bump():
         changed.set(changed.get() + 1)
@@ -237,6 +277,7 @@ def server(input, output, session):
         auth_error.set(None)
         draft.set(None)
         ai_note.set(None)
+        holds.set({})
         who.set(ident)
         link_done.set(True)
         await session.send_custom_message("clean_url", {})    # take the token out of the address bar
@@ -425,15 +466,113 @@ def server(input, output, session):
         )
 
     @render.ui
+    def target_box():
+        t, ym = team(), input.month()       # re-drawn only when the staff or month changes, so typing isn't reset
+        target = STORE.target_date(t, ym)
+        return ui.div(
+            ui.input_date("target", "Target date" if target else "Set a target date", value=target, width="150px"),
+            ui.input_action_button("target_btn", "Save", class_="btn-sm btn-outline-primary"),
+            class_="d-flex gap-2 align-items-end target-row",
+        )
+
+    @reactive.effect
+    @reactive.event(input.target_btn)
+    def _save_target():
+        if not grd_may_act():
+            return
+        try:
+            STORE.set_target_date(team(), input.month(), input.target())
+        except Exception as e:
+            fail(f"Saving the target date failed: {e}")
+            return
+        bump()
+        d = input.target()
+        ui.notification_show(f"Target date for {month_label(input.month())}: {d:%a %b %d}" if d
+                             else "Target date cleared.", type="message")
+
+    @render.ui
     def submissions():
         changed()
         reactive.invalidate_later(REFRESH_SECONDS)
+        st = STORE.submission_status(team(), input.month())
+        target = st["target"]
+        head = f"{st['done']} of {st['total']} submitted" + (f", due {target:%a %b %d}" if target
+                                                             else ", no target date set")
+        items = []
+        for x in st["rows"]:
+            if x["submitted"]:
+                tag = ("demo data" if x["source"] == "demo" else
+                       f"entered by GRD {x['when']}" if x["source"] == "grd" else f"submitted {x['when']}")
+                extra = ui.span(" late", class_="text-warning-emphasis fw-semibold") if x["late"] else None
+                items.append(ui.tags.li(f"{x['ra']}: {tag}", extra))
+            else:
+                items.append(ui.tags.li(f"{x['ra']}: ", ui.span("overdue" if x["overdue"] else "not yet",
+                                                               class_="text-danger fw-semibold" if x["overdue"]
+                                                               else "text-muted")))
+        return ui.div(ui.tags.small(ui.strong(head)), ui.tags.ul(*items, class_="small ps-3 mb-2"))
+
+    # GRD enters availability for an RA (for example one who sent it by text or can't sign in)
+    @reactive.effect
+    @reactive.event(input.grd_enter_btn)
+    def _grd_enter():
+        if not grd_may_act():
+            return
         t, ym = team(), input.month()
-        done = STORE.submissions(t, ym)
-        items = [ui.tags.li(f"{r}: " + (f"submitted {done[r]}" if done.get(r) not in (None, "demo data")
-                                        else "submitted (demo data)" if r in done else "not yet"))
-                 for r in STORE.roster(t)]
-        return ui.tags.ul(*items, class_="small ps-3 mb-0")
+        missing = STORE.missing_submissions(t, ym)
+        roster = STORE.roster(t)
+        ui.modal_show(ui.modal(
+            ui.input_select("grd_ra", "RA", roster, selected=missing[0] if missing else roster[0] if roster else None),
+            ui.output_ui("grd_form"),
+            title=f"Enter availability, {month_label(ym)}",
+            footer=ui.div(
+                ui.input_action_button("grd_all_available", "Mark every night Available",
+                                       class_="btn-outline-secondary"),
+                ui.input_action_button("grd_save", "Save for this RA", class_="btn-primary"),
+                ui.modal_button("Cancel"),
+                class_="d-flex gap-2",
+            ),
+            size="xl",
+            easy_close=False,
+        ))
+
+    @render.ui
+    def grd_form():
+        t, ym = team(), input.month()
+        ra = input.grd_ra()
+        req(ra in STORE.roster(t))
+        dates, cov = STORE.month_frame(t, ym)
+        marks = STORE.marks_for(t, ym)
+        when = STORE.submissions(t, ym).get(ra)
+        return ui.div(
+            ui.p(ui.tags.small(f"Saved as entered by the GRD. {ra}'s last submission: {when or 'none yet'}."),
+                 class_="text-muted"),
+            mark_grid(dates, cov, {d: marks.get((ra, d), AVAILABLE) for d in dates}, "ga"),
+        )
+
+    @reactive.effect
+    @reactive.event(input.grd_all_available)
+    def _grd_all_available():
+        dates, cov = STORE.month_frame(team(), input.month())
+        for d in dates:
+            if cov[d] > 0:
+                ui.update_select(field_id(d, "ga"), selected=AVAILABLE)
+
+    @reactive.effect
+    @reactive.event(input.grd_save)
+    def _grd_save():
+        if not grd_may_act():
+            return
+        t, ym = team(), input.month()
+        ra = input.grd_ra()
+        dates, cov = STORE.month_frame(t, ym)
+        try:
+            STORE.submit(t, ym, ra, {d: input[field_id(d, "ga")]() for d in dates if cov[d] > 0}, source="grd")
+        except Exception as e:      # not on the roster, bad marks, or the database failed: nothing was saved
+            fail(f"Saving failed, nothing was saved: {e}")
+            return
+        ui.modal_remove()
+        bump()
+        ui.notification_show(f"Saved {ra}'s availability for {month_label(ym)}.", type="message")
 
     def grd_may_act():
         f = fresh()
@@ -447,9 +586,18 @@ def server(input, output, session):
         t, ym = team(), input.month()
         missing = STORE.missing_submissions(t, ym)
         if missing:
-            ui.notification_show(f"Still waiting on: {', '.join(missing)}", type="warning")
+            ui.notification_show(f"Still waiting on: {', '.join(missing)}. You can enter it for them with "
+                                 "'Enter availability for an RA'.", type="warning")
             return
-        draft.set(STORE.run(t, ym))
+        h = cur_holds()
+        try:
+            d = STORE.run(t, ym, h["locked"], h["blocked"])
+        except LockConflict as e:
+            ui.notification_show(ui.div(ui.strong("These locks can't all hold, so nothing was run:"),
+                                        ui.tags.ul(*[ui.tags.li(p) for p in e.problems])),
+                                 type="error", duration=15)
+            return
+        draft.set(d)
         ai_note.set(None)
 
     @reactive.effect
@@ -460,6 +608,10 @@ def server(input, output, session):
         d = draft()
         if not d or d["key"] != key():
             ui.notification_show("Run the optimizer for this staff and month first.", type="warning")
+            return
+        if holds_pending():
+            ui.notification_show("Your lock and block changes aren't in this draft yet. Run optimization first.",
+                                 type="warning")
             return
         try:
             STORE.publish(d)
@@ -497,14 +649,154 @@ def server(input, output, session):
                  else "No carry-forward (previous month not published)")
         unc = sum(s["result"]["uncovered"].values())
         cover = "every night covered" if not unc else f"{unc} RA-nights uncovered"
-        return ui.p(pill, f" {month_label(input.month())} · {cover} · {carry}")
+        stale = (ui.span(" Locks changed: press Run optimization to apply them.", class_="text-danger fw-semibold")
+                 if s["status"] == "draft" and holds_pending() else None)
+        return ui.p(pill, f" {month_label(input.month())} · {cover} · {carry}", stale)
 
     @render.ui
     def calendar():
         s = shown()
         if not s:
             return ui.p("The draft calendar appears here.", class_="text-muted")
-        return ui.HTML(calendar_html(s["inp"], s["result"]["assignments"], s["result"]["uncovered"]))
+        if s["status"] != "draft":
+            return ui.HTML(calendar_html(s["inp"], s["result"]["assignments"], s["result"]["uncovered"]))
+        h = cur_holds()
+        return ui.HTML(calendar_html(s["inp"], s["result"]["assignments"], s["result"]["uncovered"],
+                                     locked=h["locked"], blocked=h["blocked"], editable=True))
+
+    # ---------------- GRD: lock and block, then re-run ----------------
+    NO_HOLDS = {"locked": frozenset(), "blocked": frozenset()}
+
+    @reactive.calc
+    def cur_holds():
+        return holds().get(key(), NO_HOLDS)
+
+    def holds_pending():
+        """True when the locks and blocks for the next run differ from the ones the current draft used."""
+        d, h = draft(), cur_holds()
+        return bool(d and d["key"] == key() and (d["inp"].locked != h["locked"] or d["inp"].blocked != h["blocked"]))
+
+    def open_nights():
+        dates, cov = STORE.month_frame(team(), input.month())
+        return [d for d in dates if cov[d] > 0]
+
+    def set_hold(ra, d, action):
+        """action: lock, block or clear. Checked here on the server, whatever the page sent."""
+        if not grd_may_act() or ra not in STORE.roster(team()) or d not in open_nights():
+            return
+        h = cur_holds()
+        locked, blocked = set(h["locked"]) - {(ra, d)}, set(h["blocked"]) - {(ra, d)}
+        if action == "lock":
+            locked.add((ra, d))
+        elif action == "block":
+            blocked.add((ra, d))
+        holds.set({**holds(), key(): {"locked": frozenset(locked), "blocked": frozenset(blocked)}})
+
+    @reactive.effect
+    @reactive.event(input.chip_pick)
+    def _chip_pick():
+        v = input.chip_pick()
+        try:
+            ra, d = str(v["ra"]), date.fromisoformat(str(v["date"]))
+        except (KeyError, TypeError, ValueError):
+            return
+        if not grd_may_act() or ra not in STORE.roster(team()) or d not in open_nights():
+            return
+        picked.set((ra, d))
+        h = cur_holds()
+        now = ("locked on duty" if (ra, d) in h["locked"] else "blocked from this night" if (ra, d) in h["blocked"]
+               else "on duty in this draft")
+        ui.modal_show(ui.modal(
+            ui.p(f"{ra} is {now}. Locks and blocks take effect when you run the optimizer again; "
+                 "everything else is re-optimized around them."),
+            title=f"{ra}, {d:%a %b %d}",
+            footer=ui.div(
+                ui.input_action_button("pick_lock", "Lock on duty", class_="btn-primary"),
+                ui.input_action_button("pick_block", "Block from this night", class_="btn-outline-danger"),
+                ui.input_action_button("pick_clear", "Clear", class_="btn-outline-secondary")
+                if now != "on duty in this draft" else None,
+                ui.modal_button("Cancel"),
+                class_="d-flex gap-2",
+            ),
+            easy_close=True,
+        ))
+
+    def _picked_action(action):
+        p = picked()
+        ui.modal_remove()
+        if p:
+            set_hold(*p, action)
+            picked.set(None)
+
+    @reactive.effect
+    @reactive.event(input.pick_lock)
+    def _pick_lock():
+        _picked_action("lock")
+
+    @reactive.effect
+    @reactive.event(input.pick_block)
+    def _pick_block():
+        _picked_action("block")
+
+    @reactive.effect
+    @reactive.event(input.pick_clear)
+    def _pick_clear():
+        _picked_action("clear")
+
+    @render.ui
+    def holds_form():
+        req(shown())
+        t = team()
+        nights = {d.isoformat(): f"{d:%a %b %d}" for d in open_nights()}
+        return ui.div(
+            ui.h6("Lock or block", class_="mt-3"),
+            ui.div(
+                ui.input_select("hold_ra", "RA", STORE.roster(t), width="180px"),
+                ui.input_select("hold_night", "Night", nights, width="180px"),
+                ui.input_action_button("hold_lock_btn", "Lock on duty", class_="btn-outline-primary"),
+                ui.input_action_button("hold_block_btn", "Block", class_="btn-outline-danger"),
+                class_="d-flex flex-wrap gap-2 align-items-end",
+            ),
+        )
+
+    @render.ui
+    def holds_list():
+        req(shown())
+        h = cur_holds()
+        if not h["locked"] and not h["blocked"]:
+            return ui.p(ui.tags.small("No locks or blocks. Click a name on the draft calendar, or use the form above."),
+                        class_="text-muted")
+
+        def fmt(pairs):
+            return "; ".join(f"{r} {d:%a %b %d}" for r, d in sorted(pairs, key=lambda p: (p[1], p[0]))) or "none"
+        return ui.div(
+            ui.tags.small(ui.strong("Locked: "), fmt(h["locked"]), ui.br(), ui.strong("Blocked: "), fmt(h["blocked"])),
+            ui.input_action_button("hold_clear_all", "Clear all locks and blocks", class_="btn-sm btn-link px-0"),
+            class_="mt-2",
+        )
+
+    def _form_hold(action):
+        try:
+            d = date.fromisoformat(input.hold_night())
+        except (TypeError, ValueError):
+            return
+        set_hold(input.hold_ra(), d, action)
+
+    @reactive.effect
+    @reactive.event(input.hold_lock_btn)
+    def _hold_lock():
+        _form_hold("lock")
+
+    @reactive.effect
+    @reactive.event(input.hold_block_btn)
+    def _hold_block():
+        _form_hold("block")
+
+    @reactive.effect
+    @reactive.event(input.hold_clear_all)
+    def _hold_clear_all():
+        if grd_may_act():
+            holds.set({k: v for k, v in holds().items() if k != key()})
 
     @render.ui
     def fairness_head():
@@ -742,40 +1034,18 @@ def server(input, output, session):
         dates, cov = STORE.month_frame(t, input.ra_month())
         return t, dates, cov, w.ra_name
 
-    def field_id(d):
-        return f"av_{d:%Y%m%d}"
-
     @render.ui
     def ra_form():
         changed()
         t, dates, cov, me = ra_frame()
         marks = STORE.marks_for(t, input.ra_month())
-        first = dates[0]
-        lead = (first.weekday() + 1) % 7
-        cells = [ui.tags.td(class_="out") for _ in range(lead)]
-        rows = []
-        for d in dates:
-            if cov[d] == 0:
-                cells.append(ui.tags.td(ui.div(str(d.day), class_="day"),
-                                        ui.div("Break, scheduled separately", class_="brk-label"), class_="brk"))
-            else:
-                wk = category(d, EXTRA_WEEKEND) == "weekend"
-                cells.append(ui.tags.td(
-                    ui.div(str(d.day), class_="day"),
-                    ui.input_select(field_id(d), "", MARK_CHOICES, selected=marks.get((me, d), AVAILABLE)),
-                    class_="wkend" if wk else "",
-                ))
-            if len(cells) == 7:
-                rows.append(ui.tags.tr(*cells))
-                cells = []
-        if cells:
-            rows.append(ui.tags.tr(*cells, *[ui.tags.td(class_="out") for _ in range(7 - len(cells))]))
-        head = ui.tags.tr(*[ui.tags.th(n) for n in DAY_NAMES])
         done = STORE.submissions(t, input.ra_month()).get(me)
+        target = STORE.target_date(t, input.ra_month())
+        due = f" Please submit by {target:%a %b %d}." if target else ""
         return ui.div(
-            ui.p(ui.tags.small(f"{month_label(input.ra_month())}. Last submitted: {done or 'not yet'}."),
+            ui.p(ui.tags.small(f"{month_label(input.ra_month())}. Last submitted: {done or 'not yet'}.{due}"),
                  class_="text-muted"),
-            ui.tags.table(ui.tags.thead(head), ui.tags.tbody(*rows), class_="cal raform"),
+            mark_grid(dates, cov, {d: marks.get((me, d), AVAILABLE) for d in dates}, "av"),
         )
 
     @reactive.effect
@@ -784,7 +1054,7 @@ def server(input, output, session):
         _, dates, cov, _ = ra_frame()
         for d in dates:
             if cov[d] > 0:
-                ui.update_select(field_id(d), selected=AVAILABLE)
+                ui.update_select(field_id(d, "av"), selected=AVAILABLE)
 
     @reactive.effect
     @reactive.event(input.ra_submit)
@@ -793,7 +1063,7 @@ def server(input, output, session):
         if f is None or f.role != "ra":
             return
         t, dates, cov, _ = ra_frame()
-        ra_marks = {d: input[field_id(d)]() for d in dates if cov[d] > 0}
+        ra_marks = {d: input[field_id(d, "av")]() for d in dates if cov[d] > 0}
         try:
             STORE.submit(t, input.ra_month(), f.ra_name, ra_marks)     # always the signed-in RA's own name
         except Exception as e:      # database unreachable or a save failed: nothing was saved

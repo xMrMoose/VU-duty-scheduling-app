@@ -5,6 +5,9 @@ It schedules one staff team for one month. The rules and priorities come from do
 Hard rules: only Preferred or Available nights, no back-to-back nights, and at most 3 nights in a
 Sunday-Saturday week. The last two rules also look back into last month's final schedule.
 
+The GRD can lock an RA on a night (kept on duty) or block an RA from a night (never on duty), then re-run;
+everything else is re-optimized around them. check_locks() explains any lock that breaks a hard rule.
+
 Priorities are solved in order. Each stage fixes its best value before the next stage starts, so a later
 stage never gives up an earlier one:
   1. coverage        fewest uncovered RA-nights (0 means every night is filled)
@@ -75,8 +78,53 @@ class MonthInput:
         return even_share(self.dates, self.coverage, len(self.ras), cat, self.extra_weekend)
 
 
+class LockConflict(ValueError):
+    """The GRD's locks break a hard rule, so no schedule can keep them all. .problems lists each reason."""
+
+    def __init__(self, problems: list[str]):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
 def can_work(inp: MonthInput, r: str, d: date) -> bool:
     return inp.availability.get((r, d), UNAVAILABLE) in (PREFERRED, AVAILABLE) and (r, d) not in inp.blocked
+
+
+def check_locks(inp: MonthInput) -> list[str]:
+    """Plain-language reasons the GRD's locks can't all hold. An empty list means solve() will find a schedule
+    that keeps every lock: the locks are the only fixed assignments, and the coverage slack lets every other
+    RA-night stay empty, so these checks are exactly the ways locks alone can break a hard rule."""
+    problems = []
+    date_set = set(inp.dates)
+    for r, d in sorted(inp.locked & inp.blocked, key=lambda p: (p[1], p[0])):
+        problems.append(f"{r} is both locked and blocked on {d:%a %b %d}")
+    for r, d in sorted(inp.locked, key=lambda p: (p[1], p[0])):
+        if r not in inp.ras:
+            problems.append(f"{r} is locked on {d:%a %b %d} but is not on the roster")
+        elif d not in date_set:
+            problems.append(f"{r} is locked on {d:%a %b %d}, which is not in this month")
+        elif inp.coverage[d] == 0:
+            problems.append(f"{r} is locked on {d:%a %b %d}, a break night")
+        elif inp.availability.get((r, d), UNAVAILABLE) not in (PREFERRED, AVAILABLE):
+            problems.append(f"{r} is locked on {d:%a %b %d} but marked Unavailable that night")
+    locked = {(r, d) for r, d in inp.locked if r in inp.ras and d in date_set}
+    for d in inp.dates:
+        n = sum(1 for _, ld in locked if ld == d)
+        if n > inp.coverage[d]:
+            problems.append(f"{n} RAs locked on {d:%a %b %d}, which needs only {inp.coverage[d]}")
+    before = prior_nights(inp)
+    for r in inp.ras:
+        mine = {d for rr, d in locked if rr == r}
+        for d in sorted(mine):
+            if d + timedelta(days=1) in mine:
+                problems.append(f"{r} is locked on back-to-back nights {d:%b %d} and {d + timedelta(days=1):%b %d}")
+        if inp.dates and inp.dates[0] in mine and inp.dates[0] - timedelta(days=1) in before[r]:
+            problems.append(f"{r} is locked on {inp.dates[0]:%b %d} but worked the night before (last month)")
+        for ws in sorted({week_start(d) for d in mine}):
+            n = sum(1 for d in mine if week_start(d) == ws) + sum(1 for p in before[r] if week_start(p) == ws)
+            if n > MAX_NIGHTS_PER_WEEK:
+                problems.append(f"{r} is locked on {n} nights the week of {ws:%b %d} (max {MAX_NIGHTS_PER_WEEK})")
+    return problems
 
 
 def prior_nights(inp: MonthInput) -> dict[str, set[date]]:
@@ -89,17 +137,18 @@ def prior_nights(inp: MonthInput) -> dict[str, set[date]]:
 
 
 def solve(inp: MonthInput) -> dict:
+    problems = check_locks(inp)
+    if problems:
+        raise LockConflict(problems)
     ras, dates = inp.ras, inp.dates
     date_set = set(dates)
     before = prior_nights(inp)
     m = cp_model.CpModel()
 
     # x[r, d] = 1 if RA r is on duty the night of d. A variable exists only where the RA can work.
+    # Blocked RA-nights get no variable (can_work), and locked ones are fixed on.
     x = {(r, d): m.new_bool_var(f"x_{r}_{d:%m%d}") for r in ras for d in dates if can_work(inp, r, d)}
-
     for r, d in inp.locked:
-        if (r, d) not in x:
-            raise ValueError(f"{r} is locked on {d}, but that date is Unavailable or blocked for {r}")
         m.add(x[r, d] == 1)
 
     def on(r, ds):

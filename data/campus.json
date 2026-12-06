@@ -1,5 +1,5 @@
 {
-  "note": "Areas and buildings from the team (2026-11-15); staff breakdowns for every other area added 2026-11-17. An area contains one or more staffs; a staff is the unit that gets scheduled and covers one or more buildings. A staff can include a building from another area (Moriarty Hall). null means not provided yet: staff_size (the GRD's roster sets it).",
+  "note": "Areas and buildings from the team (2026-11-15); staff breakdowns for every other area added 2026-11-17; RA counts per hall added 2026-12-06 (staff_size = the sum of ras_by_building). An area contains one or more staffs; a staff is the unit that gets scheduled and covers one or more buildings. A staff can include a building from another area (Moriarty Hall).",
   "areas": [
     {
       "name": "Main Campus",
@@ -79,6 +79,9 @@
         "Good Counsel"
       ],
       "staff_size": 6,
+      "ras_by_building": {
+        "Good Counsel": 6
+      },
       "weekday_coverage": 1,
       "weekend_coverage": 2
     },
@@ -90,6 +93,9 @@
         "Sheehan Hall"
       ],
       "staff_size": 8,
+      "ras_by_building": {
+        "Sheehan Hall": 8
+      },
       "weekday_coverage": 2,
       "weekend_coverage": 2
     },
@@ -101,6 +107,9 @@
         "Sullivan Hall"
       ],
       "staff_size": 8,
+      "ras_by_building": {
+        "Sullivan Hall": 8
+      },
       "weekday_coverage": 2,
       "weekend_coverage": 2
     },
@@ -111,7 +120,10 @@
       "buildings": [
         "St. Mary's Hall"
       ],
-      "staff_size": null,
+      "staff_size": 6,
+      "ras_by_building": {
+        "St. Mary's Hall": 6
+      },
       "weekday_coverage": 1,
       "weekend_coverage": 2
     },
@@ -124,7 +136,12 @@
         "Austin Hall",
         "Corr Hall"
       ],
-      "staff_size": null,
+      "staff_size": 8,
+      "ras_by_building": {
+        "Alumni Hall": 3,
+        "Austin Hall": 3,
+        "Corr Hall": 2
+      },
       "weekday_coverage": 1,
       "weekend_coverage": 2
     },
@@ -136,7 +153,11 @@
         "Delurey Hall",
         "Fedigan Hall"
       ],
-      "staff_size": null,
+      "staff_size": 6,
+      "ras_by_building": {
+        "Delurey Hall": 3,
+        "Fedigan Hall": 3
+      },
       "weekday_coverage": 1,
       "weekend_coverage": 2
     },
@@ -148,7 +169,11 @@
         "O'Dwyer Hall",
         "Simpson Hall"
       ],
-      "staff_size": null,
+      "staff_size": 4,
+      "ras_by_building": {
+        "O'Dwyer Hall": 3,
+        "Simpson Hall": 1
+      },
       "weekday_coverage": 1,
       "weekend_coverage": 1
     },
@@ -159,7 +184,10 @@
       "buildings": [
         "Stanford Hall"
       ],
-      "staff_size": null,
+      "staff_size": 15,
+      "ras_by_building": {
+        "Stanford Hall": 15
+      },
       "weekday_coverage": 2,
       "weekend_coverage": 3
     },
@@ -173,7 +201,13 @@
         "St. Katherine Hall",
         "McGuire Hall"
       ],
-      "staff_size": null,
+      "staff_size": 14,
+      "ras_by_building": {
+        "Caughlin Hall": 3,
+        "St. Monica Hall": 4,
+        "St. Katherine Hall": 4,
+        "McGuire Hall": 3
+      },
       "weekday_coverage": 1,
       "weekend_coverage": 2
     },
@@ -187,7 +221,13 @@
         "Canon Hall",
         "Moriarty Hall"
       ],
-      "staff_size": null,
+      "staff_size": 14,
+      "ras_by_building": {
+        "McGuinn Hall": 3,
+        "Trinity Hall": 5,
+        "Canon Hall": 3,
+        "Moriarty Hall": 3
+      },
       "weekday_coverage": 2,
       "weekend_coverage": 2,
       "note": "Moriarty Hall is a Main Campus building and its GRD is on the Main Campus staff, but its RAs do duty scheduling with this Commons staff."
@@ -201,7 +241,12 @@
         "Hovnanian Hall",
         "Friar Hall"
       ],
-      "staff_size": null,
+      "staff_size": 13,
+      "ras_by_building": {
+        "Dobbin Hall": 3,
+        "Hovnanian Hall": 6,
+        "Friar Hall": 4
+      },
       "weekday_coverage": 2,
       "weekend_coverage": 2
     },
@@ -214,7 +259,12 @@
         "Francesca Hall",
         "Lecceto Hall"
       ],
-      "staff_size": null,
+      "staff_size": 11,
+      "ras_by_building": {
+        "Angelo Hall": 4,
+        "Francesca Hall": 4,
+        "Lecceto Hall": 3
+      },
       "weekday_coverage": 2,
       "weekend_coverage": 2
     },
@@ -228,7 +278,13 @@
         "Thomas Hall",
         "Xavier Hall"
       ],
-      "staff_size": null,
+      "staff_size": 14,
+      "ras_by_building": {
+        "Josephine Hall": 2,
+        "Nicholas Hall": 3,
+        "Thomas Hall": 5,
+        "Xavier Hall": 4
+      },
       "weekday_coverage": 2,
       "weekend_coverage": 2
     },
@@ -242,7 +298,13 @@
         "Klekotka Hall",
         "Moulden Hall"
       ],
-      "staff_size": null,
+      "staff_size": 12,
+      "ras_by_building": {
+        "Farley Hall": 3,
+        "Gallen Hall": 3,
+        "Klekotka Hall": 3,
+        "Moulden Hall": 3
+      },
       "weekday_coverage": 2,
       "weekend_coverage": 2
     },
@@ -256,7 +318,13 @@
         "Welsh Hall",
         "St. Clare Hall"
       ],
-      "staff_size": null,
+      "staff_size": 12,
+      "ras_by_building": {
+        "Jackson Hall": 3,
+        "Rudolph Hall": 3,
+        "Welsh Hall": 3,
+        "St. Clare Hall": 3
+      },
       "weekday_coverage": 2,
       "weekend_coverage": 2
     }

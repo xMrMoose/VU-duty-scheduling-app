@@ -14,6 +14,7 @@ class MemoryStore(BaseStore):
         self._marks: dict[tuple[str, str], dict[tuple[str, date], str]] = {}      # (team, ym) -> {(ra, d): mark}
         self._subs: dict[tuple[str, str], dict[str, tuple[datetime, str]]] = {}   # (team, ym) -> {ra: (at, src)}
         self._published: dict[tuple[str, str], dict] = {}
+        self._targets: dict[tuple[str, str], date | None] = {}
         self._accounts_init()
 
     def teams(self) -> list[dict]:
@@ -25,6 +26,12 @@ class MemoryStore(BaseStore):
 
     def _load_marks(self, team_id, ym):
         return dict(self._marks.get((team_id, ym), {}))
+
+    def _load_target(self, team_id, ym):
+        return self._targets.get((team_id, ym))
+
+    def _save_target(self, team_id, ym, target):
+        self._targets[team_id, ym] = target
 
     def _load_submissions(self, team_id, ym):
         return dict(self._subs.get((team_id, ym), {}))

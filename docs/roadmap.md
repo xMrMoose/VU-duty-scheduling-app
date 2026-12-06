@@ -60,7 +60,7 @@ Setup and table reference: [db/README.md](../db/README.md).
       app restart
 - [x] Add `DATABASE_URL` as a Connect Cloud secret variable, merge to `main`, and confirm the live app uses the database
 
-## Phase 3: Sign-in and invite links (Mon), needs Phase 2 ✅ built Dec 6
+## Phase 3: Sign-in and invite links (Mon), needs Phase 2 ✅ done Dec 6
 
 Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the report and the class:
 [demo_accounts.md](demo_accounts.md) (public on purpose; made-up staffs only).
@@ -76,22 +76,24 @@ Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the
 - [x] GRD accounts for the pilot: single-use invite links made by script (`python db/admin.py grd-invite STAFF_ID`)
 - [x] The GRD's one-time password reset link (24 hours)
 - [x] Tests: 47 pass (accounts and links against memory and the database, plus a real Supabase Auth round trip)
-- [ ] Add `SUPABASE_URL` and `SUPABASE_SECRET_KEY` as Connect Cloud secrets, then merge to `main` and confirm the live
-      app's sign-in
+- [x] Add `SUPABASE_URL` and `SUPABASE_SECRET_KEY` as Connect Cloud secrets, merge to `main`; the live app shows the
+      sign-in screen and rejects bad links
 
-## Phase 4: Lock and re-run (Mon), can start right away, doesn't need the database
+## Phase 4: Lock and re-run (Mon) ✅ done Dec 6
 
-- [ ] Model: take locked assignments (fixed on) and blocked RA-dates (fixed off), then re-optimize the rest
-- [ ] Tests: locks are kept, blocks are respected, and rules still hold
-- [ ] App: lock or block from the draft calendar, then **Run optimization** again
-- [ ] Track submissions against a target date; the GRD can enter availability for an RA
-- [ ] Collect the staff size (number of RAs) for the 12 staffs that don't have one yet: St. Mary's; Alumni, Austin & Corr;
-      Delurey & Fedigan; O'Dwyer & Simpson; Stanford; Caughlin, St. Monica, St. Katherine & McGuire; McGuinn, Trinity,
-      Canon & Moriarty; Dobbin, Hovnanian & Friar; Angelo, Francesca & Lecceto; Josephine, Nicholas, Thomas & Xavier;
-      Farley, Gallen, Klekotka & Moulden; Jackson, Rudolph, Welsh & St. Clare. All 15 staffs already have their weekday
-      and weekend coverage counts. Sizes only, no RA names
-- [ ] Enter those sizes in `data/campus.json` (`staff_size`) and in the Supabase staffs table loaded in Phase 2, so every
-      staff can use the app and the demo no longer fills them with 8 made-up RAs
+- [x] Model: take locked assignments (fixed on) and blocked RA-dates (fixed off), then re-optimize the rest.
+      `check_locks()` explains any lock that breaks a hard rule (back-to-back, more than 3 a week, more than the night
+      needs, Unavailable, locked and blocked) before solving
+- [x] Tests: locks are kept, blocks are respected, and rules still hold; conflicting locks are explained; any lock set
+      the check accepts always solves (randomized test). 57 pass
+- [x] App: click a name on the draft calendar (or use the form under it) to lock or block, then **Run optimization**
+      again. Publishing is refused until lock changes have been run
+- [x] Track submissions against a target date (late and overdue are flagged; late is fine); the GRD can enter
+      availability for an RA (saved as entered by the GRD); RAs see the due date
+- [x] Collect the staff size (number of RAs) for the 12 staffs that didn't have one: all 15 staffs now have a size
+      (151 RAs in total), plus the RA count per building. Sizes only, no RA names
+- [x] Enter those sizes in `data/campus.json` (`staff_size`) and in the Supabase staffs table. Every staff solves with
+      every night covered at its real size
 
 ## Phase 5: Edits after publishing (Tue morning)
 

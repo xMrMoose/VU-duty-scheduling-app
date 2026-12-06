@@ -42,6 +42,12 @@ body { font-family:'Montserrat',Arial,sans-serif; background:#f6f8fb; color:#1d2
 .chip { display:block; margin-top:3px; padding:1px 6px; border-left:4px solid; background:#f5f6f8; border-radius:3px;
         font-size:.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .chip.miss { border-left-color:#c0392b; background:#fdecea; color:#a93226; font-weight:600; }
+.chip.locked { background:#fff; outline:1.5px solid var(--nova); outline-offset:-1.5px; font-weight:600; }
+.chip.locked::after { content:" locked"; font-weight:400; font-size:.68rem; color:var(--muted); }
+.chip.blocked { border-left-color:#bbb; background:transparent; color:#8a8a8a; text-decoration:line-through; }
+.cal.edit .chip[data-ra] { cursor:pointer; }
+.cal.edit .chip[data-ra]:hover { background:#e6ecf5; }
+.cal.edit .chip.blocked[data-ra]:hover { background:#f3f3f3; }
 .brk-label { font-size:.72rem; margin-top:8px; line-height:1.2; }
 .raform td { height:auto; }
 .raform .form-group { margin:2px 0 0 0; }
@@ -72,9 +78,19 @@ def _weeks(inp: MonthInput):
         ws += timedelta(days=7)
 
 
-def calendar_html(inp: MonthInput, assignments: dict, uncovered: dict | None = None) -> str:
+def calendar_html(inp: MonthInput, assignments: dict, uncovered: dict | None = None, locked=(), blocked=(),
+                  editable: bool = False) -> str:
+    """The month as a Sunday-first grid. locked: (ra, date) pairs shown as locked chips; blocked: pairs shown struck
+    through. editable: chips carry data-ra/data-date so a click can lock or block them (the app's JS)."""
     colors = ra_colors(inp.ras)
     uncovered = uncovered or {}
+    locked, blocked = set(locked), set(blocked)
+
+    def chip(r, d, kind=""):
+        data = f' data-ra="{escape(r)}" data-date="{d.isoformat()}"' if editable else ""
+        color = "" if kind == "blocked" else f' style="border-left-color:{colors.get(r, "#999")}"'
+        return f'<span class="chip {kind}"{data}{color}>{escape(r)}</span>'
+
     in_month = set(inp.dates)
     rows = []
     for week in _weeks(inp):
@@ -89,17 +105,23 @@ def calendar_html(inp: MonthInput, assignments: dict, uncovered: dict | None = N
                              f'<div class="brk-label">Break<br>scheduled separately</div></td>')
                 continue
             cls = "wkend" if inp.cat(d) == "weekend" else ""
-            chips = "".join(f'<span class="chip" style="border-left-color:{colors[r]}">{escape(r)}</span>'
-                            for r in assignments.get(d, []))
+            on = list(assignments.get(d, []))
+            on += sorted(r for r, ld in locked if ld == d and r not in on)        # locked since the last run
+            on += sorted(r for r, bd in blocked if bd == d and r not in on)       # blocked, shown struck through
+            chips = "".join(chip(r, d, "locked" if (r, d) in locked else "blocked" if (r, d) in blocked else "")
+                            for r in on)
             if uncovered.get(d):
                 chips += f'<span class="chip miss">Uncovered x{uncovered[d]}</span>'
             cells.append(f'<td class="{cls}"><div class="day">{d.day}<span class="need">needs {need}</span></div>'
                          f'{chips}</td>')
         rows.append("<tr>" + "".join(cells) + "</tr>")
     head = "".join(f"<th>{n}</th>" for n in DAY_NAMES)
-    return (f'<table class="cal"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    return (f'<table class="cal{" edit" if editable else ""}"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
             '<div class="legend">Shaded = weekend night (counts toward weekend fairness). '
-            'Striped = break night, scheduled separately.</div>')
+            'Striped = break night, scheduled separately.'
+            + (' Outlined = locked on duty. Struck through = blocked from that night.' if locked or blocked else '')
+            + (' Click a name to lock or block it, then run the optimizer again.' if editable else '')
+            + '</div>')
 
 
 def availability_html(inp: MonthInput) -> str:

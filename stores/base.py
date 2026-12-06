@@ -93,6 +93,13 @@ class BaseStore:
     def _load_marks(self, team_id: str, ym: str) -> dict[tuple[str, date], str]:
         raise NotImplementedError
 
+    def _load_target(self, team_id: str, ym: str) -> date | None:
+        """The month's target submission date, or None if the GRD hasn't set one."""
+        raise NotImplementedError
+
+    def _save_target(self, team_id: str, ym: str, target: date | None) -> None:
+        raise NotImplementedError
+
     def _load_submissions(self, team_id: str, ym: str) -> dict[str, tuple[datetime, str]]:
         """{ra: (submitted_at, source)}"""
         raise NotImplementedError
@@ -222,6 +229,32 @@ class BaseStore:
         subs = self._fill_demo(team, ym)
         return {r: "demo data" if src == "demo" else fmt_time(at) for r, (at, src) in subs.items()}
 
+    def target_date(self, team: dict, ym: str) -> date | None:
+        return self._load_target(team["id"], ym)
+
+    def set_target_date(self, team: dict, ym: str, target: date | None) -> None:
+        if target is not None and not isinstance(target, date):
+            raise ValueError("target must be a date")
+        self._save_target(team["id"], ym, target)
+
+    def submission_status(self, team: dict, ym: str, today: date | None = None) -> dict:
+        """Who has submitted for the month, against the target date. Late submissions are fine; they're only noted.
+        Returns {"target", "done", "total", "rows": [{ra, submitted, when, source, late, overdue}]}."""
+        target = self.target_date(team, ym)
+        today = today or datetime.now(LOCAL_TZ).date()
+        subs = self._fill_demo(team, ym)
+        rows = []
+        for r in self.roster(team):
+            if r in subs:
+                at, src = subs[r]
+                rows.append({"ra": r, "submitted": True, "when": "demo data" if src == "demo" else fmt_time(at),
+                             "source": src, "overdue": False,
+                             "late": bool(target and src != "demo" and at.astimezone(LOCAL_TZ).date() > target)})
+            else:
+                rows.append({"ra": r, "submitted": False, "when": None, "source": None, "late": False,
+                             "overdue": bool(target and today > target)})
+        return {"target": target, "done": sum(x["submitted"] for x in rows), "total": len(rows), "rows": rows}
+
     def missing_submissions(self, team: dict, ym: str) -> list[str]:
         done = self.submissions(team, ym)
         return [r for r in self.roster(team) if r not in done]
@@ -250,8 +283,11 @@ class BaseStore:
                          extra_weekend=EXTRA_WEEKEND)
         return inp, (prev_ym(ym) if prior else None)
 
-    def run(self, team: dict, ym: str) -> dict:
+    def run(self, team: dict, ym: str, locked=(), blocked=()) -> dict:
+        """Solve the month. locked: (ra, date) pairs kept on duty; blocked: pairs kept off. Raises LockConflict
+        (a ValueError listing the reasons) when the locks break a hard rule."""
         inp, carried = self.month_input(team, ym)
+        inp.locked, inp.blocked = set(locked), set(blocked)
         result = solve(inp)
         return {"key": (team["id"], ym), "inp": inp, "result": result,
                 "ledger": month_ledger(inp, result["assignments"]), "carried_from": carried}
