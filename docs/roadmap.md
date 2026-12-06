@@ -34,12 +34,6 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 - [ ] Add a `.env` file in the project folder with `GROQ_API_KEY=...` (for the AI summary)
 - [ ] Ask the GRD for any remaining inputs: when regular duty starts at move-in, and which nights need extra coverage
       (if no answer by Monday, leave them out and note it in the report)
-- [ ] Collect the staff size (number of RAs) for the 12 staffs that don't have one yet: St. Mary's; Alumni, Austin & Corr;
-      Delurey & Fedigan; O'Dwyer & Simpson; Stanford; Caughlin, St. Monica, St. Katherine & McGuire; McGuinn, Trinity,
-      Canon & Moriarty; Dobbin, Hovnanian & Friar; Angelo, Francesca & Lecceto; Josephine, Nicholas, Thomas & Xavier;
-      Farley, Gallen, Klekotka & Moulden; Jackson, Rudolph, Welsh & St. Clare. All 15 staffs already have their weekday
-      and weekend coverage counts. Sizes only, no RA names
-
 ## Phase 1: Deploy the current app first (Sun)
 
 - [ ] Deploy this repo to Posit Connect Cloud (free plan, from the public GitHub repo)
@@ -74,8 +68,13 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 - [ ] Tests: locks are kept, blocks are respected, and rules still hold
 - [ ] App: lock or block from the draft calendar, then **Run optimization** again
 - [ ] Track submissions against a target date; the GRD can enter availability for an RA
-- [ ] Enter the 12 missing staff sizes from Phase 0 in `data/campus.json` (`staff_size`) and in the Supabase staffs table
-      loaded in Phase 2, so every staff can use the app and the demo no longer fills them with 8 made-up RAs
+- [ ] Collect the staff size (number of RAs) for the 12 staffs that don't have one yet: St. Mary's; Alumni, Austin & Corr;
+      Delurey & Fedigan; O'Dwyer & Simpson; Stanford; Caughlin, St. Monica, St. Katherine & McGuire; McGuinn, Trinity,
+      Canon & Moriarty; Dobbin, Hovnanian & Friar; Angelo, Francesca & Lecceto; Josephine, Nicholas, Thomas & Xavier;
+      Farley, Gallen, Klekotka & Moulden; Jackson, Rudolph, Welsh & St. Clare. All 15 staffs already have their weekday
+      and weekend coverage counts. Sizes only, no RA names
+- [ ] Enter those sizes in `data/campus.json` (`staff_size`) and in the Supabase staffs table loaded in Phase 2, so every
+      staff can use the app and the demo no longer fills them with 8 made-up RAs
 
 ## Phase 5: Edits after publishing (Tue morning)
 
@@ -112,7 +111,7 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 | Person | Owns |
 |---|---|
 | A | Phases 2 and 3 (database, then sign-in): the critical path |
-| B | Phase 4 (lock and re-run in the model and app), then Phase 5 |
-| C | Phases 1 and 6 (deploy, secrets, keep-alive job), missing inputs including the staff sizes, and the report |
+| B | Phase 4 (lock and re-run in the model and app, plus the staff sizes), then Phase 5 |
+| C | Phases 1 and 6 (deploy, secrets, keep-alive job), missing inputs, and the report |
 
 Add your names in the table when you claim a part.
