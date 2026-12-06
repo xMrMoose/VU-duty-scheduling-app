@@ -1,0 +1,85 @@
+====================================================================================================
+Good Counsel Staff (East Campus): October 2026 (fall break Oct 10-17)
+====================================================================================================
+Open nights: 23 of 31 (break nights are scheduled separately and left out)
+Draft calendar (* = weekend night)
+Sun             Mon             Tue             Wed             Thu             Fri             Sat             
+                                                                 1 Emma          2*Chris/Finn    3*Ana/Brooke
+ 4 Emma          5 Ana           6 Diego         7 Emma          8 Brooke        9*Ana/Emma     10*break
+11 break        12 break        13 break        14 break        15 break        16*break        17*break
+18 Ana          19 Finn         20 Chris        21 Finn         22 Diego        23*Brooke/Chris 24*Emma/Finn
+25 Ana          26 Brooke       27 Diego        28 Finn         29 Chris        30*Ana/Finn     31*Brooke/Chris
+
+GRD table (balances are cumulative)
+Even share per RA: weekday 2.67, weekend 2.33
+RA     Weekday Weekend Total   Wkday bal Wkend bal   Preferred granted   Flags
+Ana          3       3     6       +0.33     +0.67   3 of 6 nights       
+Brooke       2       3     5       -0.67     +0.67   3 of 5 nights       
+Chris        2       3     5       -0.67     +0.67   4 of 5 nights       
+Diego        3       0     3       +0.33     -2.33   3 of 3 nights       weekend below even split: only 0 weekend nights available
+Emma         3       2     5       +0.33     -0.33   3 of 5 nights       
+Finn         3       3     6       +0.33     +0.67   6 of 6 nights       
+Weekday balance gap (highest - lowest): 1.00
+Weekend balance gap (highest - lowest): 3.00
+Rule check (independent of the solver): all rules pass
+Optimizer stages: 1 coverage=0, 2 monthly limit=1, 3 carry-forward=300, 3 carry-forward=100, 4 this month=3, 4 this month=1, 5 preferences=3, 5 preferences=22, 6 tie-break=300  (all OPTIMAL)
+
+====================================================================================================
+Good Counsel Staff (East Campus): November 2026 (Thanksgiving break Nov 25-28), carry-forward from October
+====================================================================================================
+Open nights: 26 of 30 (break nights are scheduled separately and left out)
+Draft calendar (* = weekend night)
+Sun            Mon            Tue            Wed            Thu            Fri            Sat            
+ 1 Ana          2 Brooke       3 Diego        4 Emma         5 Ana          6*Diego/Emma   7*Ana/Brooke
+ 8 Emma         9 Chris       10 Brooke      11 Finn        12 Chris       13*Diego/Finn  14*Chris/Emma
+15 Diego       16 Emma        17 Chris       18 Brooke      19 Diego       20*Ana/Finn    21*Chris/Diego
+22 Ana         23 Brooke      24 Finn        25 break       26 break       27*break       28*break
+29 Chris       30 Finn
+
+GRD table (balances are cumulative)
+Even share per RA: weekday 3.33, weekend 2.00
+RA     Weekday Weekend Total   Wkday bal Wkend bal   Preferred granted   Flags
+Ana          3       2     5       +0.00     +0.67   3 of 5 nights       
+Brooke       4       1     5       +0.00     -0.33   4 of 5 nights       weekend below even split: started the month at +0.67
+Chris        4       2     6       +0.00     +0.67   3 of 6 nights       
+Diego        3       3     6       +0.00     -1.33   3 of 6 nights       weekend above even split: started the month at -2.33
+Emma         3       2     5       +0.00     -0.33   5 of 5 nights       
+Finn         3       2     5       +0.00     +0.67   4 of 5 nights       
+Weekday balance gap (highest - lowest): 0.00
+Weekend balance gap (highest - lowest): 2.00
+Rule check (independent of the solver): all rules pass
+Optimizer stages: 1 coverage=0, 2 monthly limit=0, 3 carry-forward=200, 3 carry-forward=0, 4 this month=2, 4 this month=1, 5 preferences=3, 5 preferences=22, 6 tie-break=200  (all OPTIMAL)
+
+====================================================================================================
+GenAI: GRD note for November (Groq, model openai/gpt-oss-20b)
+====================================================================================================
+System prompt:
+You write a short note for a Graduate Resident Director (GRD) who supervises a team of Resident Assistants (RAs).
+An optimizer has already produced a draft duty schedule. Explain the draft using ONLY the JSON facts you are given.
+
+Rules:
+- Never change, suggest, or invent assignments. Never invent names, dates, or numbers.
+- Copy numbers exactly as written in the facts (for example -0.60, 3, "4 of 6").
+- Weekend nights are Friday and Saturday. A balance is nights worked minus fair share, summed across months.
+  A negative balance means the RA has worked less than their share so far.
+- Break nights are scheduled separately and are not part of this draft. Do not discuss them.
+- An RA is above or below the even split ONLY if one of their flags says so. even_split_nights gives the
+  counts that count as even. Never describe an RA without a flag as above or below the even split.
+- Refer to each RA by name. Never use he, she, him, her, his or hers; repeat the name or use they.
+- Cover, in this order: (1) whether every night is covered, and if not, each uncovered night and its cause;
+  (2) each flagged RA and why, using the flag and the starting balance; (3) the RA or RAs with the fewest
+  Preferred nights granted.
+- Explain in plain words, in this style: "<RA> has <n> weekend nights, more than an even split, because <RA>
+  started the month at <balance>, behind on weekend duty."
+- Write 3 to 6 bullet points, under 130 words in total. Plain language, no headings, no bold.
+
+User message: Facts (JSON): (facts saved to outputs/good_counsel_nov_facts.json)
+
+Attempt 1 output:
+- All nights are covered; there are no uncovered nights.  
+- Brooke has 1 weekend night, below an even split, because Brooke started the month at +0.67, ahead on weekend duty.  
+- Diego has 3 weekend nights, above an even split, because Diego started the month at -2.33, behind on weekend duty.  
+- The RAs with the fewest Preferred nights granted are Ana, Chris, and Diego, each with 3 of their requested nights.
+Check against solver facts: passed
+
+Shown to GRD: note above

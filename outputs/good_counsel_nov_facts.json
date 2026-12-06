@@ -1,0 +1,86 @@
+{
+  "team": "Good Counsel Staff",
+  "month": "November 2026",
+  "even_share_per_ra": {
+    "weekend": "2.00",
+    "weekday": "3.33"
+  },
+  "even_split_nights": {
+    "weekend": "2",
+    "weekday": "3 or 4"
+  },
+  "all_nights_covered": true,
+  "uncovered_nights": [],
+  "ras": [
+    {
+      "ra": "Ana",
+      "weekday_nights": 3,
+      "weekend_nights": 2,
+      "weekday_balance_start": "+0.33",
+      "weekday_balance_end": "+0.00",
+      "weekend_balance_start": "+0.67",
+      "weekend_balance_end": "+0.67",
+      "preferred_granted": "3 of 5",
+      "flags": []
+    },
+    {
+      "ra": "Brooke",
+      "weekday_nights": 4,
+      "weekend_nights": 1,
+      "weekday_balance_start": "-0.67",
+      "weekday_balance_end": "+0.00",
+      "weekend_balance_start": "+0.67",
+      "weekend_balance_end": "-0.33",
+      "preferred_granted": "4 of 5",
+      "flags": [
+        "weekend below even split: started the month at +0.67"
+      ]
+    },
+    {
+      "ra": "Chris",
+      "weekday_nights": 4,
+      "weekend_nights": 2,
+      "weekday_balance_start": "-0.67",
+      "weekday_balance_end": "+0.00",
+      "weekend_balance_start": "+0.67",
+      "weekend_balance_end": "+0.67",
+      "preferred_granted": "3 of 6",
+      "flags": []
+    },
+    {
+      "ra": "Diego",
+      "weekday_nights": 3,
+      "weekend_nights": 3,
+      "weekday_balance_start": "+0.33",
+      "weekday_balance_end": "+0.00",
+      "weekend_balance_start": "-2.33",
+      "weekend_balance_end": "-1.33",
+      "preferred_granted": "3 of 6",
+      "flags": [
+        "weekend above even split: started the month at -2.33"
+      ]
+    },
+    {
+      "ra": "Emma",
+      "weekday_nights": 3,
+      "weekend_nights": 2,
+      "weekday_balance_start": "+0.33",
+      "weekday_balance_end": "+0.00",
+      "weekend_balance_start": "-0.33",
+      "weekend_balance_end": "-0.33",
+      "preferred_granted": "5 of 5",
+      "flags": []
+    },
+    {
+      "ra": "Finn",
+      "weekday_nights": 3,
+      "weekend_nights": 2,
+      "weekday_balance_start": "+0.33",
+      "weekday_balance_end": "+0.00",
+      "weekend_balance_start": "+0.67",
+      "weekend_balance_end": "+0.67",
+      "preferred_granted": "4 of 5",
+      "flags": []
+    }
+  ]
+}

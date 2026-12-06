@@ -1,0 +1,109 @@
+====================================================================================================
+PART 1  SEPTEMBER 2026 (first month: no history)
+====================================================================================================
+Draft calendar (* = weekend night)
+Sun     Mon     Tue     Wed     Thu     Fri     Sat     
+                 1 Dev   2 Cara  3 Dev   4*Cara  5*Eli
+ 6 Ava   7 Dev   8 Eli   9 Dev  10 Eli  11*Ben  12*Cara
+13 Ava  14 Cara 15 Eli  16 Cara 17 Ben  18*Ava  19*Eli
+20 Ben  21 Eli  22 Cara 23 Eli  24 Ben  25*Ava  26*Ben
+27 Dev  28 Ava  29 Ben  30 Ava
+
+GRD table, September
+Even share per RA: weekday 4.40, weekend 1.60
+RA     Weekday Weekend Total   Wkday bal Wkend bal   Preferred granted   Flags
+Ava          4       2     6       -0.40     +0.40   4 of 6 nights       
+Ben          4       2     6       -0.40     +0.40   4 of 6 nights       
+Cara         4       2     6       -0.40     +0.40   6 of 6 nights       
+Dev          5       0     5       +0.60     -1.60   4 of 5 nights       weekend below even split: only 0 weekend nights available
+Eli          5       2     7       +0.60     +0.40   4 of 7 nights       
+Weekday balance gap (highest - lowest): 1.00
+Weekend balance gap (highest - lowest): 2.00
+
+Rule check (independent of the solver): all rules pass
+Optimizer stages (each is fixed before the next):
+  1 coverage: uncovered RA-nights                              0  OPTIMAL
+  2 monthly limit: nights outside even split +/-1              0  OPTIMAL
+  3 carry-forward: weekend balance gap (x100)                200  OPTIMAL
+  3 carry-forward: weekday balance gap (x100)                100  OPTIMAL
+  4 this month: weekend count gap                              2  OPTIMAL
+  4 this month: weekday count gap                              1  OPTIMAL
+  5 preferences: fewest Preferred nights for any RA            4  OPTIMAL
+  5 preferences: total Preferred nights                       22  OPTIMAL
+  6 tie-break: total balance gap (x100)                      200  OPTIMAL
+
+====================================================================================================
+PART 2  OCTOBER 2026 with carry-forward from September
+====================================================================================================
+Draft calendar (* = weekend night)
+Sun     Mon     Tue     Wed     Thu     Fri     Sat     
+                                 1 Eli   2*Dev   3*Ava
+ 4 Ben   5 Cara  6 Dev   7 Ava   8 Ben   9*Cara 10*Ben
+11 Cara 12 Dev  13 Cara 14 Dev  15 Ben  16*Ava  17*Eli
+18 Cara 19 Dev  20 Ava  21 Eli  22 Ava  23*Cara 24*Dev
+25 Ava  26 Eli  27 Ben  28 Eli  29 Ava  30*Dev  31*Ben
+
+GRD table, October (balances are cumulative since September)
+Even share per RA: weekday 4.20, weekend 2.00
+RA     Weekday Weekend Total   Wkday bal Wkend bal   Preferred granted   Flags
+Ava          5       2     7       +0.40     +0.40   6 of 7 nights       
+Ben          4       2     6       -0.60     +0.40   5 of 6 nights       
+Cara         4       2     6       -0.60     +0.40   4 of 6 nights       
+Dev          4       3     7       +0.40     -0.60   5 of 7 nights       weekend above even split: started the month at -1.60
+Eli          4       1     5       +0.40     -0.60   4 of 5 nights       weekend below even split: started the month at +0.40
+Weekday balance gap (highest - lowest): 1.00
+Weekend balance gap (highest - lowest): 1.00
+
+Rule check (independent of the solver): all rules pass
+Optimizer stages (each is fixed before the next):
+  1 coverage: uncovered RA-nights                              0  OPTIMAL
+  2 monthly limit: nights outside even split +/-1              0  OPTIMAL
+  3 carry-forward: weekend balance gap (x100)                100  OPTIMAL
+  3 carry-forward: weekday balance gap (x100)                100  OPTIMAL
+  4 this month: weekend count gap                              2  OPTIMAL
+  4 this month: weekday count gap                              1  OPTIMAL
+  5 preferences: fewest Preferred nights for any RA            4  OPTIMAL
+  5 preferences: total Preferred nights                       24  OPTIMAL
+  6 tie-break: total balance gap (x100)                      100  OPTIMAL
+
+Month boundary: the week of Sun Sep 27 - Sat Oct 3 spans both months
+  Sun Sep 27: Dev
+  Mon Sep 28: Ava
+  Tue Sep 29: Ben
+  Wed Sep 30: Ava
+  Thu Oct 01: Eli
+  Fri Oct 02: Dev
+  Sat Oct 03: Ava
+
+Ben marked all 5 October Saturdays Preferred and got 2 (Oct 10, Oct 31).
+Ben's October weekend nights: Sat Oct 10 (P), Sat Oct 31 (P)  [P = Preferred; monthly limit 1-3; Ben started October at +0.40]
+
+====================================================================================================
+COMPARISON  October weekend nights with and without carry-forward
+====================================================================================================
+RA     Sep wkend  Oct: this month only  Oct: carry-forward
+Ava            2                     2                   2
+Ben            2                     2                   2
+Cara           2                     2                   2
+Dev            0                     2                   3
+Eli            2                     2                   1
+Cumulative weekend balance gap after October, this month only: 2.00
+Cumulative weekend balance gap after October, carry-forward: 1.00
+Rule check (independent of the solver): all rules pass
+
+Two-month totals (carry-forward):
+RA     Weekday Weekend Total
+Ava          9       4    13
+Ben          8       4    12
+Cara         8       4    12
+Dev          9       3    12
+Eli          9       3    12
+
+====================================================================================================
+PART 3  When October cannot be fully covered
+====================================================================================================
+Setup: Oct 31 needs 2 RAs (only Ava available). Oct 16 needs 2 and Oct 17 needs 1, with only Ben and Cara available on both nights.
+Uncovered RA-nights in the best possible draft: 2
+  Fri Oct 16  RULE CONFLICT: 2 available for 2 spots, but the rules block them. Assigned: Cara.
+      Ben: on duty Oct 15 (no back-to-back nights); on duty Oct 17 (no back-to-back nights)
+  Sat Oct 31  SHORTAGE: needs 2, only 1 available. Assigned: Ava.

@@ -1,0 +1,23 @@
+# Real RA names, emails, availability and schedules never go in the public repo
+data/private/
+
+# Keys and secrets
+.env
+.env.*
+*.secret
+*.key
+*.pem
+
+# Python and tool caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Deployment and editor files
+rsconnect-python/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
