@@ -4,6 +4,8 @@ Monthly RA duty scheduling for Villanova staff teams. RAs mark each date Preferr
 OR-Tools model that covers every night, splits weekday and weekend duty fairly within the month and across months, and grants
 preferred dates where it can. See [docs/product_definition.md](docs/product_definition.md) for the full rules.
 
+**Next steps and due date:** see [docs/roadmap.md](docs/roadmap.md).
+
 MGT 4170 final project.
 
 ## Layout

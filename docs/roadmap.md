@@ -1,0 +1,111 @@
+# Roadmap: finishing the app
+
+**Final due date: Tuesday, December 8, 2026, 11:59 pm.** Written Sunday, Dec 6, which leaves about two and a half days.
+The full rules are in [product_definition.md](product_definition.md). Check items off here as they're done.
+
+## Ground rules
+
+- **Keep a working app online at all times.** We deploy the current version first (Phase 1), so even if a later phase isn't
+  finished there is something to demo. Merge to `main` only when the app still runs and `python -m pytest -q` passes.
+- **Nothing identifying goes in this repo.** It is public. Real RA names, emails, rosters, schedules and anything about a
+  real GRD's schedule stay in `data/private/`, which is gitignored. Staff, hall and area names are fine.
+- **Keys go only in `.env` locally, or in Connect Cloud secret variables.** Never commit a key.
+- Work on a branch per phase, then open a pull request and get a quick review from one teammate before merging.
+
+## Where things stand
+
+Already working: the OR-Tools model with every rule and priority, the rule checker and fairness ledger with tests, the Groq
+summary with its checks, the campus catalog and hall calendar, and a local Shiny app running on made-up data
+(`demo_store.py`).
+
+## Schedule
+
+| When | Phases | Result by the end |
+|---|---|---|
+| Sun Dec 6 (tonight) | 0, 1, start 2 | Everyone runs the app locally; the current app is live on Connect Cloud; Supabase project exists |
+| Mon Dec 7 | 2, 3, 4 (in parallel) | Data saved in Supabase; sign-in through invite links; lock and re-run working |
+| Tue Dec 8, by 6 pm | 5, 6 | Edits after publishing; final deploy; full demo run on the live URL |
+| Tue Dec 8, 6 pm to 11:59 pm | 7 | Report and demo finished; bug fixes only, no new features |
+
+## Phase 0: Team setup (Sun)
+
+- [ ] Accept the GitHub invite, clone the repo
+- [ ] `pip install -r requirements.txt pytest`, then check that `python -m pytest -q` passes and `shiny run app.py` opens
+- [ ] Add a `.env` file in the project folder with `GROQ_API_KEY=...` (for the AI summary)
+- [ ] Ask the GRD for any remaining inputs: when regular duty starts at move-in, and which nights need extra coverage
+      (if no answer by Monday, leave them out and note it in the report)
+
+## Phase 1: Deploy the current app first (Sun)
+
+- [ ] Deploy this repo to Posit Connect Cloud (free plan, from the public GitHub repo)
+- [ ] Add `GROQ_API_KEY` as a secret variable
+- [ ] Confirm the live URL works, including on a phone, and post the link in the group chat
+
+## Phase 2: Database on Supabase (Sun to Mon morning), critical path
+
+- [ ] Create the Supabase project. Put the URL and service-role key in `.env` and Connect Cloud secrets
+- [ ] Tables, each with a team ID: areas, staffs, RAs (roster), months, availability, assignments, published schedules,
+      invite tokens
+- [ ] Load `data/campus.json` and the hall calendar
+- [ ] Write a data layer with the same functions as `demo_store.py`, so `app.py` changes as little as possible
+- [ ] Carry-forward balances read from published schedules in the database
+- [ ] Add `supabase` to `requirements.txt`
+
+## Phase 3: Sign-in and invite links (Mon), needs Phase 2
+
+- [ ] Supabase email and password sign-in, with public sign-up turned off
+- [ ] GRD: enter the roster and press **Create invite link**. Store only a hash of the token; the link expires after 14 days
+      and can be turned off
+- [ ] RA: open `?join=<token>`, pick their name, enter email and password. The account is created already confirmed
+      through the admin API, so no email is sent. Each name can be claimed once
+- [ ] GRD sees who claimed each name and can remove someone
+- [ ] Role checks in server code: an RA sees only their own submission and the published calendar
+- [ ] GRD accounts for the pilot: create them by script (no admin screen)
+- [ ] If time allows: the GRD's one-time password reset link (24 hours)
+
+## Phase 4: Lock and re-run (Mon), can start right away, doesn't need the database
+
+- [ ] Model: take locked assignments (fixed on) and blocked RA-dates (fixed off), then re-optimize the rest
+- [ ] Tests: locks are kept, blocks are respected, and rules still hold
+- [ ] App: lock or block from the draft calendar, then **Run optimization** again
+- [ ] Track submissions against a target date; the GRD can enter availability for an RA
+
+## Phase 5: Edits after publishing (Tue morning)
+
+- [ ] The GRD edits or swaps assignments on the published calendar
+- [ ] Every edit is checked with `scheduler/ledger.py`; the app warns when a rule breaks but still lets the GRD save
+- [ ] Fairness balances are recalculated from the edited calendar
+
+## Phase 6: Final deploy and demo run (Tue, by 6 pm)
+
+- [ ] Add a GitHub Actions job that queries Supabase every few days so the free project doesn't pause
+- [ ] Redeploy, with the Supabase secrets set on Connect Cloud
+- [ ] Full run on the live URL, with the three of us as RAs (made-up names, not real RAs): join through the link, submit
+      availability, then as GRD run, lock, re-run, write the AI summary, publish and edit
+- [ ] Record the numbers for the report: every night covered, balance gaps, preferred nights granted, and how long the GRD
+      steps took compared with 30 to 60 minutes by hand
+
+## Phase 7: Report and presentation (Tue evening)
+
+- [ ] Update the README and the product definition's build status
+- [ ] Final report and demo: the problem, the model and its priorities, the GenAI check, the comparison with a hand-made
+      schedule (use only the summary numbers in the report, never the private data), and the pilot results
+- [ ] Final check that nothing private is in the repo before submitting
+
+## Cut for time (future work, mention in the report)
+
+- A live month with Good Counsel's real RAs. The demo run above stands in for it.
+- Yearly reset of balances
+- Loading the other areas' staff sizes, and rollout to more teams
+- An admin screen
+- RA-initiated swap requests and notifications
+
+## Suggested split
+
+| Person | Owns |
+|---|---|
+| A | Phases 2 and 3 (database, then sign-in): the critical path |
+| B | Phase 4 (lock and re-run in the model and app), then Phase 5 |
+| C | Phases 1 and 6 (deploy, secrets, keep-alive job), missing inputs, and the report |
+
+Add your names in the table when you claim a part.
