@@ -51,8 +51,6 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 - [ ] Create the Supabase project. Put the URL and service-role key in `.env` and Connect Cloud secrets
 - [ ] Tables, each with a team ID: areas, staffs, RAs (roster), months, availability, assignments, published schedules,
       invite tokens
-- [ ] Enter the 12 missing staff sizes from Phase 0 in `data/campus.json` (`staff_size`), so every staff can use the app
-      and the demo no longer fills them with 8 made-up RAs
 - [ ] Load `data/campus.json` and the hall calendar
 - [ ] Write a data layer with the same functions as `demo_store.py`, so `app.py` changes as little as possible
 - [ ] Carry-forward balances read from published schedules in the database
@@ -76,6 +74,8 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 - [ ] Tests: locks are kept, blocks are respected, and rules still hold
 - [ ] App: lock or block from the draft calendar, then **Run optimization** again
 - [ ] Track submissions against a target date; the GRD can enter availability for an RA
+- [ ] Enter the 12 missing staff sizes from Phase 0 in `data/campus.json` (`staff_size`) and in the Supabase staffs table
+      loaded in Phase 2, so every staff can use the app and the demo no longer fills them with 8 made-up RAs
 
 ## Phase 5: Edits after publishing (Tue morning)
 
