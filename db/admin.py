@@ -1,0 +1,136 @@
+"""Admin tasks for the pilot (there is no admin screen yet). Run from the "Duty Scheduling App" folder; needs
+DATABASE_URL, SUPABASE_URL and SUPABASE_SECRET_KEY in .env.
+
+    python db/admin.py demo-accounts              # (re)create the demo GRD and demo RA, new passwords
+    python db/admin.py grd-invite STAFF_ID ...    # single-use invite link for a real GRD (14 days)
+    python db/admin.py demo-fill STAFF_ID on|off  # made-up availability for this staff's missing submissions
+
+The demo accounts are meant to be shared (the professor and classmates sign in with them), so they are written to
+docs/demo_accounts.md, which is in the repo. They reach only made-up demo staffs. GRD invite links are for real GRDs,
+so they go only to data/private/ (gitignored) and are never printed.
+"""
+from __future__ import annotations
+
+import argparse
+import secrets
+import sys
+from datetime import datetime
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(APP_DIR))
+
+from accounts import AccountService, SupabaseAuth, supabase_settings  # noqa: E402
+from stores import database_url  # noqa: E402
+from stores.postgres import PostgresStore  # noqa: E402
+
+PRIVATE = APP_DIR / "data" / "private"
+DEMO_FILE = APP_DIR / "docs" / "demo_accounts.md"
+LIVE_URL = "https://jkarst-vu-duty-scheduling-app.share.connect.posit.cloud/"
+DEMO_GRD = "grd.demo@example.com"       # example.com is reserved for examples: no real inbox
+DEMO_RA = "ra.demo@example.com"
+DEMO_TEAM, DEMO_RA_NAME = "east-good-counsel", "Ana"
+
+
+def connect() -> AccountService:
+    url, settings = database_url(), supabase_settings()
+    if not url or not settings:
+        sys.exit("Needs DATABASE_URL, SUPABASE_URL and SUPABASE_SECRET_KEY in .env (see db/README.md).")
+    return AccountService(PostgresStore(url), SupabaseAuth(*settings))
+
+
+def write_demo_file(grd_pw: str, ra_pw: str, n_staffs: int) -> None:
+    DEMO_FILE.write_text(
+        f"# Demo accounts\n\nMade {datetime.now():%Y-%m-%d}. Sign in at {LIVE_URL}\n\n"
+        "These accounts are public on purpose, so anyone grading or trying the app can sign in. They reach only staffs "
+        "with made-up RAs. Anyone using them can change the demo data; `python db/admin.py demo-accounts` resets both "
+        "accounts with new passwords (then commit this file).\n\n"
+        "| Role | Email | Password | Sees |\n|---|---|---|---|\n"
+        f"| GRD | {DEMO_GRD} | {grd_pw} | All {n_staffs} demo staffs (made-up RAs) |\n"
+        f"| RA | {DEMO_RA} | {ra_pw} | {DEMO_RA_NAME}, Good Counsel Staff (made-up) |\n\n"
+        "The GRD can run the optimizer, publish, write the AI summary, and use Team setup (roster, invite link, reset "
+        "links). The RA marks availability and sees the published calendar.\n",
+        encoding="utf-8")
+
+
+def new_password() -> str:
+    return secrets.token_urlsafe(12)       # 16 characters
+
+
+def remove_if_present(svc: AccountService, email: str) -> None:
+    acct = svc.store.account_by_email(email)
+    user_id = acct["user_id"] if acct else svc.auth.find_user_id(email)
+    if user_id:
+        svc.auth.delete_user(user_id)
+        svc.store.delete_account(user_id)
+
+
+def demo_accounts(svc: AccountService) -> None:
+    demo_staffs = [t["id"] for t in svc.store.teams() if t.get("demo_fill")]
+    if DEMO_TEAM not in demo_staffs:
+        sys.exit(f"{DEMO_TEAM} no longer uses demo data, so the demo RA can't be made there.")
+    svc.store.roster(svc.store.team(DEMO_TEAM))                   # make sure the demo roster exists
+    for email in (DEMO_GRD, DEMO_RA):
+        remove_if_present(svc, email)
+    claimed = next(r for r in svc.store.roster_detail(DEMO_TEAM) if r["name"] == DEMO_RA_NAME)
+    if claimed["user_id"]:                                         # someone else claimed Ana: free the name
+        svc.auth.delete_user(claimed["user_id"])
+        svc.store.delete_account(claimed["user_id"])
+
+    grd_pw, ra_pw = new_password(), new_password()
+    gid = svc.auth.create_user(DEMO_GRD, grd_pw)
+    if not svc.store.create_grd_account(gid, DEMO_GRD, demo_staffs):
+        svc.auth.delete_user(gid)
+        sys.exit("Couldn't save the demo GRD account.")
+    rid = svc.auth.create_user(DEMO_RA, ra_pw)
+    if not svc.store.create_ra_account(rid, DEMO_RA, DEMO_TEAM, DEMO_RA_NAME):
+        svc.auth.delete_user(rid)
+        sys.exit("Couldn't save the demo RA account.")
+
+    write_demo_file(grd_pw, ra_pw, len(demo_staffs))
+    out = DEMO_FILE
+    print(f"Demo GRD and demo RA created. Emails and passwords are in {out.relative_to(APP_DIR)}")
+
+
+def grd_invite(svc: AccountService, staff_ids: list[str], base_url: str) -> None:
+    token = svc.create_grd_invite(staff_ids)
+    PRIVATE.mkdir(parents=True, exist_ok=True)
+    out = PRIVATE / "grd_invites.md"
+    with out.open("a", encoding="utf-8") as f:
+        f.write(f"- {datetime.now():%Y-%m-%d %H:%M}, for {', '.join(staff_ids)}, single use, 14 days: "
+                f"{base_url.rstrip('/')}/?join={token}\n")
+    print(f"GRD invite link written to {out.relative_to(APP_DIR)}. Send it to the GRD yourself.")
+
+
+def demo_fill(svc: AccountService, staff_id: str, on: bool) -> None:
+    svc.store.team(staff_id)                                       # fails if the id is unknown
+    with svc.store.pool.connection() as conn:
+        conn.execute(svc.store._q("update {s}.staffs set demo_fill = %s where id = %s"), (on, staff_id))
+    print(f"Demo availability for {staff_id}: {'on' if on else 'off'}.")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("demo-accounts")
+    g = sub.add_parser("grd-invite")
+    g.add_argument("staff_ids", nargs="+")
+    g.add_argument("--url", default=LIVE_URL)
+    d = sub.add_parser("demo-fill")
+    d.add_argument("staff_id")
+    d.add_argument("state", choices=["on", "off"])
+    args = p.parse_args()
+    svc = connect()
+    try:
+        if args.cmd == "demo-accounts":
+            demo_accounts(svc)
+        elif args.cmd == "grd-invite":
+            grd_invite(svc, args.staff_ids, args.url)
+        else:
+            demo_fill(svc, args.staff_id, args.state == "on")
+    finally:
+        svc.store.close()
+
+
+if __name__ == "__main__":
+    main()

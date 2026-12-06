@@ -116,6 +116,70 @@ class BaseStore:
         """Save a published month, replacing any earlier version, all at once or not at all."""
         raise NotImplementedError
 
+    # ---- accounts and invites (Phase 3), provided by subclasses ------------------------------------------------
+    # Accounts link a Supabase Auth user to a role. Passwords never reach the store.
+    def get_account(self, user_id: str) -> dict | None:
+        """{user_id, email, role} or None."""
+        raise NotImplementedError
+
+    def account_by_email(self, email: str) -> dict | None:
+        raise NotImplementedError
+
+    def grd_teams(self, user_id: str) -> list[str]:
+        raise NotImplementedError
+
+    def ra_claim(self, user_id: str) -> tuple[str, str] | None:
+        """(team_id, name) of the active roster name this account claimed, or None."""
+        raise NotImplementedError
+
+    def roster_detail(self, team_id: str) -> list[dict]:
+        """Every roster name, removed ones included: {name, active, user_id, email}."""
+        raise NotImplementedError
+
+    def add_ra(self, team_id: str, name: str) -> None:
+        """Add a name to the roster, or bring back one that was removed."""
+        raise NotImplementedError
+
+    def deactivate_ra(self, team_id: str, name: str) -> None:
+        """Take a name off the roster. Its history stays; its account can no longer sign in."""
+        raise NotImplementedError
+
+    def create_ra_account(self, user_id: str, email: str, team_id: str, name: str) -> bool:
+        """Add the account and claim the name together. False (and nothing saved) if the name is taken or removed."""
+        raise NotImplementedError
+
+    def create_grd_account(self, user_id: str, email: str, team_ids: list[str], invite_id: int | None = None,
+                           role: str = "grd") -> bool:
+        """Add a GRD account and its staffs together. With invite_id, the invite is used up in the same step; False
+        (and nothing saved) if it was already used, turned off or expired."""
+        raise NotImplementedError
+
+    def delete_account(self, user_id: str) -> None:
+        """Remove an account. A claimed roster name becomes unclaimed again."""
+        raise NotImplementedError
+
+    def add_invite(self, kind: str, token_hash: str, expires_at: datetime, team_id: str | None = None,
+                   team_ids: list[str] | None = None, user_id: str | None = None, created_by: str | None = None,
+                   replace: bool = False) -> None:
+        """Save a link's token hash. With replace, earlier active links of the same kind for the same staff (or
+        user) are turned off in the same step."""
+        raise NotImplementedError
+
+    def find_invite(self, token_hash: str) -> dict | None:
+        raise NotImplementedError
+
+    def revoke_invites(self, kind: str, team_id: str | None = None, user_id: str | None = None) -> int:
+        """Turn off active links of a kind for a staff or user. Returns how many."""
+        raise NotImplementedError
+
+    def use_invite(self, invite_id: int) -> bool:
+        """Mark a single-use link used. False if it was already used, turned off or expired."""
+        raise NotImplementedError
+
+    def active_staff_invite(self, team_id: str) -> dict | None:
+        """The staff's current invite link (not turned off, not expired), or None."""
+        raise NotImplementedError
+
     # ---- staffs and rosters ------------------------------------------------------------------------------------
     def team(self, team_id: str) -> dict:
         for t in self.teams():

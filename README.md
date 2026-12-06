@@ -8,10 +8,16 @@ preferred dates where it can. See [docs/product_definition.md](docs/product_defi
 
 MGT 4170 final project.
 
+## Try it
+
+Live app: https://jkarst-vu-duty-scheduling-app.share.connect.posit.cloud/ . Sign in with the demo GRD or demo RA
+in [docs/demo_accounts.md](docs/demo_accounts.md) (made-up RAs only).
+
 ## Layout
 
 ```
-app.py                  Shiny for Python app (GRD and RA views), skeleton for the proof of concept
+app.py                  Shiny for Python app: sign-in, GRD views (build schedule, team setup), RA view
+accounts/               sign-in (Supabase Auth), invite and reset links, who may see what
 stores/                 data layer: Supabase Postgres (postgres.py) or in memory (memory.py), same behavior
 db/                     database tables (schema.sql) and setup script (setup.py); see db/README.md
 ui_helpers.py           calendar and availability-grid HTML, page CSS
@@ -35,6 +41,7 @@ python examples/sept_oct_example.py      # two-month fairness example, 5 RAs
 python examples/good_counsel_example.py  # Good Counsel Staff, Oct -> Nov 2026, real calendar, Groq note
 python -m pytest -q                      # also tests the database when DATABASE_URL is set
 python db/setup.py                       # one-time database setup (needs DATABASE_URL)
+python db/admin.py demo-accounts         # (re)make the demo GRD and RA; writes docs/demo_accounts.md
 ```
 
 The Groq note needs `GROQ_API_KEY`: a secret on Connect Cloud, or locally a `.env` file in this folder containing

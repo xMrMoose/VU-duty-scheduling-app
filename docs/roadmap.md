@@ -60,17 +60,24 @@ Setup and table reference: [db/README.md](../db/README.md).
       app restart
 - [x] Add `DATABASE_URL` as a Connect Cloud secret variable, merge to `main`, and confirm the live app uses the database
 
-## Phase 3: Sign-in and invite links (Mon), needs Phase 2
+## Phase 3: Sign-in and invite links (Mon), needs Phase 2 ✅ built Dec 6
 
-- [ ] Supabase email and password sign-in, with public sign-up turned off
-- [ ] GRD: enter the roster and press **Create invite link**. Store only a hash of the token; the link expires after 14 days
-      and can be turned off
-- [ ] RA: open `?join=<token>`, pick their name, enter email and password. The account is created already confirmed
+Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the report and the class:
+[demo_accounts.md](demo_accounts.md) (public on purpose; made-up staffs only).
+
+- [x] Supabase email and password sign-in, with public sign-up turned off
+- [x] GRD (Team setup tab): edit the roster and make an invite link. Only a hash of the token is stored; the link
+      expires after 14 days and can be turned off or replaced
+- [x] RA: open `?join=<token>`, pick their name, enter email and password. The account is created already confirmed
       through the admin API, so no email is sent. Each name can be claimed once
-- [ ] GRD sees who claimed each name and can remove someone
-- [ ] Role checks in server code: an RA sees only their own submission and the published calendar
-- [ ] GRD accounts for the pilot: create them by script (no admin screen)
-- [ ] If time allows: the GRD's one-time password reset link (24 hours)
+- [x] GRD sees who claimed each name and can remove someone (with a confirmation step)
+- [x] Role checks in server code: a GRD reaches only their own staffs; an RA sees only their own submission and the
+      published calendar; a removed account is signed out on its next save
+- [x] GRD accounts for the pilot: single-use invite links made by script (`python db/admin.py grd-invite STAFF_ID`)
+- [x] The GRD's one-time password reset link (24 hours)
+- [x] Tests: 47 pass (accounts and links against memory and the database, plus a real Supabase Auth round trip)
+- [ ] Add `SUPABASE_URL` and `SUPABASE_SECRET_KEY` as Connect Cloud secrets, then merge to `main` and confirm the live
+      app's sign-in
 
 ## Phase 4: Lock and re-run (Mon), can start right away, doesn't need the database
 

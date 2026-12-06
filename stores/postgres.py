@@ -11,6 +11,7 @@ import threading
 import time
 from datetime import date
 
+import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
@@ -202,3 +203,138 @@ class PostgresStore(BaseStore):
             cur.executemany(self._q(
                 "insert into {s}.balances (team_id, ym, ra_id, category, balance) values (%s, %s, %s, %s, %s)"),
                 [(team_id, ym, ids[r], c, round(b, 4)) for (r, c), b in sorted(record["balances"].items())])
+
+    # ---- accounts and invites ----------------------------------------------------------------------------------
+    _INVITE_COLS = ("id", "kind", "token_hash", "team_id", "team_ids", "user_id", "created_by", "created_at",
+                    "expires_at", "revoked_at", "used_at")
+
+    def _account(self, where: str, value) -> dict | None:
+        with self.pool.connection() as conn:
+            row = conn.execute(self._q(f"select user_id::text, email, role from {{s}}.accounts where {where} = %s"),
+                               (value,)).fetchone()
+        return dict(zip(("user_id", "email", "role"), row)) if row else None
+
+    def get_account(self, user_id):
+        return self._account("user_id", user_id)
+
+    def account_by_email(self, email):
+        return self._account("email", email)
+
+    def grd_teams(self, user_id):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q(
+                "select g.team_id from {s}.grd_staffs g join {s}.staffs t on t.id = g.team_id "
+                "where g.user_id = %s order by t.sort_order"), (user_id,)).fetchall()
+        return [r[0] for r in rows]
+
+    def ra_claim(self, user_id):
+        with self.pool.connection() as conn:
+            row = conn.execute(self._q("select team_id, name from {s}.ras where user_id = %s and active"),
+                               (user_id,)).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def roster_detail(self, team_id):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q(
+                "select r.name, r.active, r.user_id::text, a.email from {s}.ras r "
+                "left join {s}.accounts a on a.user_id = r.user_id where r.team_id = %s order by r.id"),
+                (team_id,)).fetchall()
+        return [dict(zip(("name", "active", "user_id", "email"), r)) for r in rows]
+
+    def add_ra(self, team_id, name):
+        with self.pool.connection() as conn:
+            conn.execute(self._q("insert into {s}.ras (team_id, name) values (%s, %s) "
+                                 "on conflict (team_id, name) do update set active = true"), (team_id, name))
+
+    def deactivate_ra(self, team_id, name):
+        with self.pool.connection() as conn:
+            conn.execute(self._q("update {s}.ras set active = false where team_id = %s and name = %s"),
+                         (team_id, name))
+
+    def create_ra_account(self, user_id, email, team_id, name):
+        try:
+            with self.pool.connection() as conn, conn.transaction():
+                conn.execute(self._q("insert into {s}.accounts (user_id, email, role) values (%s, %s, 'ra')"),
+                             (user_id, email))
+                claimed = conn.execute(self._q(
+                    "update {s}.ras set user_id = %s where team_id = %s and name = %s and active "
+                    "and user_id is null returning id"), (user_id, team_id, name)).fetchone()
+                if claimed is None:
+                    raise _Rollback()
+        except (_Rollback, psycopg.errors.UniqueViolation):
+            return False
+        return True
+
+    def create_grd_account(self, user_id, email, team_ids, invite_id=None, role="grd"):
+        try:
+            with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+                if invite_id is not None and not self._use_invite(cur, invite_id):
+                    raise _Rollback()
+                cur.execute(self._q("insert into {s}.accounts (user_id, email, role) values (%s, %s, %s)"),
+                            (user_id, email, role))
+                cur.executemany(self._q("insert into {s}.grd_staffs (user_id, team_id) values (%s, %s)"),
+                                [(user_id, t) for t in team_ids])
+        except (_Rollback, psycopg.errors.UniqueViolation):
+            return False
+        return True
+
+    def delete_account(self, user_id):
+        with self.pool.connection() as conn:
+            conn.execute(self._q("delete from {s}.accounts where user_id = %s"), (user_id,))
+
+    def add_invite(self, kind, token_hash, expires_at, team_id=None, team_ids=None, user_id=None, created_by=None,
+                   replace=False):
+        with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            if replace:
+                self._revoke(cur, kind, team_id, user_id)
+            cur.execute(self._q(
+                "insert into {s}.invites (kind, token_hash, team_id, team_ids, user_id, created_by, expires_at) "
+                "values (%s, %s, %s, %s, %s, %s, %s)"),
+                (kind, token_hash, team_id, team_ids, user_id, created_by, expires_at))
+
+    def _invite_row(self, row) -> dict | None:
+        if row is None:
+            return None
+        inv = dict(zip(self._INVITE_COLS, row))
+        for k in ("user_id", "created_by"):
+            inv[k] = str(inv[k]) if inv[k] is not None else None
+        return inv
+
+    def find_invite(self, token_hash):
+        with self.pool.connection() as conn:
+            row = conn.execute(self._q(f"select {', '.join(self._INVITE_COLS)} from {{s}}.invites "
+                                       "where token_hash = %s"), (token_hash,)).fetchone()
+        return self._invite_row(row)
+
+    def _revoke(self, cur, kind, team_id, user_id) -> int:
+        cur.execute(self._q(
+            "update {s}.invites set revoked_at = now() where kind = %s and revoked_at is null and used_at is null "
+            "and (%s::text is null or team_id = %s) and (%s::uuid is null or user_id = %s)"),
+            (kind, team_id, team_id, user_id, user_id))
+        return cur.rowcount
+
+    def revoke_invites(self, kind, team_id=None, user_id=None):
+        with self.pool.connection() as conn, conn.cursor() as cur:
+            return self._revoke(cur, kind, team_id, user_id)
+
+    def _use_invite(self, cur, invite_id) -> bool:
+        cur.execute(self._q(
+            "update {s}.invites set used_at = now() where id = %s and used_at is null and revoked_at is null "
+            "and expires_at > now() returning id"), (invite_id,))
+        return cur.fetchone() is not None
+
+    def use_invite(self, invite_id):
+        with self.pool.connection() as conn, conn.cursor() as cur:
+            return self._use_invite(cur, invite_id)
+
+    def active_staff_invite(self, team_id):
+        with self.pool.connection() as conn:
+            row = conn.execute(self._q(
+                f"select {', '.join(self._INVITE_COLS)} from {{s}}.invites where kind = 'staff' and team_id = %s "
+                "and revoked_at is null and expires_at > now() order by created_at desc limit 1"),
+                (team_id,)).fetchone()
+        return self._invite_row(row)
+
+
+class _Rollback(Exception):
+    """Raised inside a transaction to undo it."""

@@ -16,6 +16,22 @@ The app reads one secret, `DATABASE_URL`: the **Session pooler** connection stri
 Never commit it, paste it into chat, or print it. Use the Session pooler, not "Direct connection": the direct one is
 IPv6-only on the free plan and doesn't work from Connect Cloud.
 
+## Sign-in keys (Phase 3)
+
+Sign-in uses Supabase Auth. The app needs two more values, from Supabase → Project Settings → API Keys:
+
+```
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...        (or the older service_role key)
+```
+
+Put them in `.env` locally and as Connect Cloud secret variables. The secret key can create and delete accounts:
+never commit it or paste it anywhere else. In Supabase → Authentication → Sign In / Providers, turn **off** "Allow
+new users to sign up", so the invite link is the only way to get an account (the app's admin calls still work).
+
+If `DATABASE_URL` is set but these two aren't, the app refuses to start rather than run without sign-in. With none
+of the three, it runs in local demo mode (data in memory, "Demo GRD" and "Demo RA" buttons).
+
 ## Set up (once, or after changing schema.sql or data/campus.json)
 
 ```
@@ -25,6 +41,18 @@ python db/setup.py
 It creates the `duty` schema and its tables (`db/schema.sql`), loads the 15 staffs from `data/campus.json`, and
 publishes September and October 2026 for Good Counsel Staff's made-up demo RAs. It is safe to run again: it never
 deletes or replaces RAs, availability or published months.
+
+## Admin tasks
+
+```
+python db/admin.py demo-accounts              # demo GRD (all demo staffs) and demo RA (Ana, Good Counsel)
+python db/admin.py grd-invite STAFF_ID ...    # single-use invite link for a real GRD, 14 days
+python db/admin.py demo-fill STAFF_ID off     # stop filling missing availability with made-up data
+```
+
+Demo account passwords go to `docs/demo_accounts.md` (public on purpose; demo staffs only). GRD invite links go only
+to `data/private/` (gitignored), never to the screen. Before a staff uses real RA
+names, turn its demo fill off, and remember the demo GRD can see every staff that still has demo fill on.
 
 ## Tables
 
@@ -38,13 +66,20 @@ deletes or replaces RAs, availability or published months.
 | `schedules` | A published month: roster, coverage and availability as published, uncovered-night diagnosis |
 | `assignments` | The published nights, one row per RA per night |
 | `balances` | Each RA's cumulative weekday and weekend balance after each published month (carry-forward) |
+| `accounts` | Each sign-in account: Supabase Auth user id, email, role (admin, grd, ra). No passwords |
+| `grd_staffs` | The staffs each GRD runs |
+| `invites` | Invite and reset links: only a SHA-256 hash of each link's token, its expiry, and when it was used or turned off |
 
 ## Security
 
 - The tables are in their own `duty` schema, which Supabase's web API doesn't serve. Supabase's browser roles (`anon`,
   `authenticated`) have no access to it, and row-level security is on with no policies as a second lock.
 - Only the app's server connects, with `DATABASE_URL`. Nothing in the browser talks to the database.
-- **No real RA names until Phase 3 adds sign-in.** Until then anyone with the app's URL can see the GRD tab.
+- Passwords live only in Supabase Auth. Links are 256-bit random tokens; the database keeps only their hash, so a
+  link can't be rebuilt from it. Staff links expire after 14 days; GRD and reset links work once.
+- Every permission check runs on the server: a GRD only reaches their own staffs, an RA only their own availability.
+  Before any save, the app re-checks that the account still exists, so a removed RA is signed out.
+- After 5 wrong passwords for one email, sign-in for that email pauses for 10 minutes.
 
 ## Tests
 

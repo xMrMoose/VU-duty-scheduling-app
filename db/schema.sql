@@ -104,3 +104,56 @@ alter table submissions  enable row level security;
 alter table schedules    enable row level security;
 alter table assignments  enable row level security;
 alter table balances     enable row level security;
+
+-- ---- Phase 3: accounts and invite links -------------------------------------------------------------------------
+-- Passwords are never stored here: Supabase Auth keeps them. user_id is the Supabase Auth user's id.
+
+create table if not exists accounts (
+    user_id    uuid primary key,
+    email      text not null unique,
+    role       text not null check (role in ('admin', 'grd', 'ra')),
+    created_at timestamptz not null default now()
+);
+
+-- The staffs each GRD runs.
+create table if not exists grd_staffs (
+    user_id uuid not null references accounts (user_id) on delete cascade,
+    team_id text not null references staffs (id),
+    primary key (user_id, team_id)
+);
+
+-- An RA account claims one roster name; removing the account frees the name again.
+create unique index if not exists ras_user_id on ras (user_id) where user_id is not null;
+do $$
+begin
+    if not exists (select 1 from pg_constraint where conname = 'ras_user_id_fkey'
+                   and conrelid = 'ras'::regclass) then
+        alter table ras add constraint ras_user_id_fkey
+            foreign key (user_id) references accounts (user_id) on delete set null;
+    end if;
+end $$;
+
+-- Invite and reset links. Only a SHA-256 hash of the link's token is stored, so the database can't be used to rebuild
+-- a working link. kind: 'staff' (the staff's invite link for RAs, 14 days), 'grd' (single use, for one GRD),
+-- 'reset' (single use, 24 hours, sets a new password for one RA).
+create table if not exists invites (
+    id         bigint generated always as identity primary key,
+    kind       text not null check (kind in ('staff', 'grd', 'reset')),
+    token_hash text not null unique,
+    team_id    text references staffs (id),             -- staff invites
+    team_ids   text[],                                   -- GRD invites: the staffs the new GRD will run
+    user_id    uuid references accounts (user_id) on delete cascade,     -- reset links: whose password
+    created_by uuid references accounts (user_id) on delete set null,
+    created_at timestamptz not null default now(),
+    expires_at timestamptz not null,
+    revoked_at timestamptz,
+    used_at    timestamptz,
+    check (kind <> 'staff' or team_id is not null),
+    check (kind <> 'grd' or team_ids is not null),
+    check (kind <> 'reset' or user_id is not null)
+);
+create index if not exists invites_team on invites (team_id, kind);
+
+alter table accounts   enable row level security;
+alter table grd_staffs enable row level security;
+alter table invites    enable row level security;

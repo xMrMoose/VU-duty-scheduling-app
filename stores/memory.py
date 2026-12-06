@@ -14,12 +14,10 @@ class MemoryStore(BaseStore):
         self._marks: dict[tuple[str, str], dict[tuple[str, date], str]] = {}      # (team, ym) -> {(ra, d): mark}
         self._subs: dict[tuple[str, str], dict[str, tuple[datetime, str]]] = {}   # (team, ym) -> {ra: (at, src)}
         self._published: dict[tuple[str, str], dict] = {}
+        self._accounts_init()
 
     def teams(self) -> list[dict]:
         return [dict(t) for t in self._teams]
-
-    def _load_roster(self, team_id):
-        return list(self._rosters.get(team_id, []))
 
     def _add_ras(self, team_id, names):
         roster = self._rosters.setdefault(team_id, [])
@@ -51,3 +49,124 @@ class MemoryStore(BaseStore):
 
     def _save_published(self, team_id, ym, record):
         self._published[team_id, ym] = {**copy.deepcopy(record), "published_at": datetime.now(timezone.utc)}
+
+    # ---- accounts and invites ----------------------------------------------------------------------------------
+    def _accounts_init(self):
+        if not hasattr(self, "_accounts"):
+            self._accounts: dict[str, dict] = {}              # user_id -> {user_id, email, role}
+            self._grd: dict[str, list[str]] = {}               # user_id -> team ids
+            self._claims: dict[tuple[str, str], str] = {}      # (team_id, name) -> user_id
+            self._inactive: set[tuple[str, str]] = set()
+            self._invites: list[dict] = []
+
+    def get_account(self, user_id):
+        self._accounts_init()
+        a = self._accounts.get(user_id)
+        return dict(a) if a else None
+
+    def account_by_email(self, email):
+        self._accounts_init()
+        return next((dict(a) for a in self._accounts.values() if a["email"] == email), None)
+
+    def grd_teams(self, user_id):
+        self._accounts_init()
+        return list(self._grd.get(user_id, []))
+
+    def ra_claim(self, user_id):
+        self._accounts_init()
+        for (team_id, name), uid in self._claims.items():
+            if uid == user_id and (team_id, name) not in self._inactive:
+                return team_id, name
+        return None
+
+    def _load_roster(self, team_id):
+        self._accounts_init()
+        return [n for n in self._rosters.get(team_id, []) if (team_id, n) not in self._inactive]
+
+    def roster_detail(self, team_id):
+        self._accounts_init()
+        out = []
+        for n in self._rosters.get(team_id, []):
+            uid = self._claims.get((team_id, n))
+            out.append({"name": n, "active": (team_id, n) not in self._inactive, "user_id": uid,
+                        "email": self._accounts[uid]["email"] if uid else None})
+        return out
+
+    def add_ra(self, team_id, name):
+        self._accounts_init()
+        self._add_ras(team_id, [name])
+        self._inactive.discard((team_id, name))
+
+    def deactivate_ra(self, team_id, name):
+        self._accounts_init()
+        if name in self._rosters.get(team_id, []):
+            self._inactive.add((team_id, name))
+
+    def create_ra_account(self, user_id, email, team_id, name):
+        self._accounts_init()
+        if (name not in self._rosters.get(team_id, []) or (team_id, name) in self._inactive
+                or (team_id, name) in self._claims or self.account_by_email(email) or user_id in self._accounts):
+            return False
+        self._accounts[user_id] = {"user_id": user_id, "email": email, "role": "ra"}
+        self._claims[team_id, name] = user_id
+        return True
+
+    def create_grd_account(self, user_id, email, team_ids, invite_id=None, role="grd"):
+        self._accounts_init()
+        if self.account_by_email(email) or user_id in self._accounts:
+            return False
+        if invite_id is not None and not self.use_invite(invite_id):
+            return False
+        self._accounts[user_id] = {"user_id": user_id, "email": email, "role": role}
+        self._grd[user_id] = list(team_ids)
+        return True
+
+    def delete_account(self, user_id):
+        self._accounts_init()
+        self._accounts.pop(user_id, None)
+        self._grd.pop(user_id, None)
+        self._claims = {k: v for k, v in self._claims.items() if v != user_id}
+        self._invites = [i for i in self._invites if i["user_id"] != user_id]
+
+    def _invite_active(self, inv, now):
+        return inv["revoked_at"] is None and inv["used_at"] is None and inv["expires_at"] > now
+
+    def add_invite(self, kind, token_hash, expires_at, team_id=None, team_ids=None, user_id=None, created_by=None,
+                   replace=False):
+        self._accounts_init()
+        if replace:
+            self.revoke_invites(kind, team_id=team_id, user_id=user_id)
+        self._invites.append({"id": len(self._invites) + 1, "kind": kind, "token_hash": token_hash,
+                              "team_id": team_id, "team_ids": list(team_ids) if team_ids else None,
+                              "user_id": user_id, "created_by": created_by, "created_at": datetime.now(timezone.utc),
+                              "expires_at": expires_at, "revoked_at": None, "used_at": None})
+
+    def find_invite(self, token_hash):
+        self._accounts_init()
+        return next((dict(i) for i in self._invites if i["token_hash"] == token_hash), None)
+
+    def revoke_invites(self, kind, team_id=None, user_id=None):
+        self._accounts_init()
+        now, n = datetime.now(timezone.utc), 0
+        for i in self._invites:
+            if (i["kind"] == kind and i["revoked_at"] is None and i["used_at"] is None
+                    and (team_id is None or i["team_id"] == team_id) and (user_id is None or i["user_id"] == user_id)):
+                i["revoked_at"] = now
+                n += 1
+        return n
+
+    def use_invite(self, invite_id):
+        self._accounts_init()
+        now = datetime.now(timezone.utc)
+        for i in self._invites:
+            if i["id"] == invite_id and self._invite_active(i, now):
+                i["used_at"] = now
+                return True
+        return False
+
+    def active_staff_invite(self, team_id):
+        self._accounts_init()
+        now = datetime.now(timezone.utc)
+        live = [i for i in self._invites if i["kind"] == "staff" and i["team_id"] == team_id
+                and i["revoked_at"] is None and i["expires_at"] > now]
+        return dict(live[-1]) if live else None
