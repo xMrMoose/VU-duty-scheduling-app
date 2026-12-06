@@ -34,6 +34,11 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 - [ ] Add a `.env` file in the project folder with `GROQ_API_KEY=...` (for the AI summary)
 - [ ] Ask the GRD for any remaining inputs: when regular duty starts at move-in, and which nights need extra coverage
       (if no answer by Monday, leave them out and note it in the report)
+- [ ] Collect the staff size (number of RAs) for the 12 staffs that don't have one yet: St. Mary's; Alumni, Austin & Corr;
+      Delurey & Fedigan; O'Dwyer & Simpson; Stanford; Caughlin, St. Monica, St. Katherine & McGuire; McGuinn, Trinity,
+      Canon & Moriarty; Dobbin, Hovnanian & Friar; Angelo, Francesca & Lecceto; Josephine, Nicholas, Thomas & Xavier;
+      Farley, Gallen, Klekotka & Moulden; Jackson, Rudolph, Welsh & St. Clare. All 15 staffs already have their weekday
+      and weekend coverage counts. Sizes only, no RA names
 
 ## Phase 1: Deploy the current app first (Sun)
 
@@ -46,6 +51,8 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 - [ ] Create the Supabase project. Put the URL and service-role key in `.env` and Connect Cloud secrets
 - [ ] Tables, each with a team ID: areas, staffs, RAs (roster), months, availability, assignments, published schedules,
       invite tokens
+- [ ] Enter the 12 missing staff sizes from Phase 0 in `data/campus.json` (`staff_size`), so every staff can use the app
+      and the demo no longer fills them with 8 made-up RAs
 - [ ] Load `data/campus.json` and the hall calendar
 - [ ] Write a data layer with the same functions as `demo_store.py`, so `app.py` changes as little as possible
 - [ ] Carry-forward balances read from published schedules in the database
@@ -96,7 +103,7 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 
 - A live month with Good Counsel's real RAs. The demo run above stands in for it.
 - Yearly reset of balances
-- Loading the other areas' staff sizes, and rollout to more teams
+- Bringing other staffs' GRDs and RAs onto the app (their staff data is loaded in Phase 2; this is onboarding the people)
 - An admin screen
 - RA-initiated swap requests and notifications
 
@@ -106,6 +113,6 @@ summary with its checks, the campus catalog and hall calendar, and a local Shiny
 |---|---|
 | A | Phases 2 and 3 (database, then sign-in): the critical path |
 | B | Phase 4 (lock and re-run in the model and app), then Phase 5 |
-| C | Phases 1 and 6 (deploy, secrets, keep-alive job), missing inputs, and the report |
+| C | Phases 1 and 6 (deploy, secrets, keep-alive job), missing inputs including the staff sizes, and the report |
 
 Add your names in the table when you claim a part.
