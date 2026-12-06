@@ -43,7 +43,7 @@ Live app: https://jkarst-vu-duty-scheduling-app.share.connect.posit.cloud
 - [x] Confirm the live URL works: the optimizer, the Groq summary (its check passes) and the RA form all work
 - [ ] Check it on a phone, and post the link in the group chat
 
-## Phase 2: Database on Supabase (Sun to Mon morning), critical path
+## Phase 2: Database on Supabase (Sun to Mon morning), critical path ✅ done Dec 6
 
 Setup and table reference: [db/README.md](../db/README.md).
 
@@ -58,7 +58,7 @@ Setup and table reference: [db/README.md](../db/README.md).
 - [x] `psycopg`, `psycopg-pool` and `tzdata` in `requirements.txt`
 - [x] Tests: 22 pass against memory and the database, including "a failed publish saves nothing"; data survives an
       app restart
-- [ ] Add `DATABASE_URL` as a Connect Cloud secret variable, merge to `main`, and confirm the live app uses the database
+- [x] Add `DATABASE_URL` as a Connect Cloud secret variable, merge to `main`, and confirm the live app uses the database
 
 ## Phase 3: Sign-in and invite links (Mon), needs Phase 2
 
