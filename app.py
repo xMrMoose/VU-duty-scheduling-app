@@ -350,7 +350,18 @@ def admin_ui():
                    ui.input_action_button("admin_remove_btn", "Remove GRD", class_="btn-outline-danger"),
                    class_="d-flex gap-2"),
         ),
-        col_widths=(6, 6),
+        ui.card(
+            ui.card_header("RA accounts"),
+            ui.p("Every RA who has created an account, on every staff. Use this when a staff has no GRD to remove "
+                 "an RA's account, for example after removing their GRD.", class_="small text-muted"),
+            ui.output_ui("admin_ras"),
+            ui.hr(),
+            ui.input_select("admin_pick_ra", "Manage an RA account", {}, width="100%"),
+            ui.div(ui.input_action_button("admin_ra_unclaim_btn", "Remove sign-in", class_="btn-outline-danger"),
+                   ui.input_action_button("admin_ra_remove_btn", "Remove from roster", class_="btn-outline-danger"),
+                   class_="d-flex gap-2"),
+        ),
+        col_widths=(6, 6, 12),
     )
 
 
@@ -1628,6 +1639,11 @@ def server(input, output, session):
         if kind == "remove_grd":
             admin_action(lambda f: ACCOUNTS.remove_grd(f, tid), f"{name}'s GRD account removed.")
             return
+        if kind in ("admin_ra_unclaim", "admin_ra_remove"):
+            off = kind == "admin_ra_remove"
+            admin_action(lambda f: ACCOUNTS.admin_remove_ra(f, tid, off_roster=off),
+                         f"{name} removed from the roster." if off else f"{name}'s sign-in removed.")
+            return
         if kind == "unclaim":
             setup_action(lambda f: ACCOUNTS.remove_claim(f, tid, name), f"{name}'s sign-in removed.")
         else:
@@ -1637,6 +1653,7 @@ def server(input, output, session):
     # ---------------- admin: GRD accounts and invite links ----------------
     admin_link = reactive.value(None)          # the GRD invite link just made, shown once
     admin_pick_last = {"ids": None}            # GRD choices last sent, so the 10-second refresh keeps the selection
+    admin_ra_last = {"ids": None}              # the same for RA accounts
 
     def admin_action(fn, done_msg=None):
         f = fresh()
@@ -1730,6 +1747,74 @@ def server(input, output, session):
         if list(grds) != admin_pick_last["ids"] or cur not in grds:
             admin_pick_last["ids"] = list(grds)
             ui.update_select("admin_pick_grd", choices=grds, selected=cur if cur in grds else next(iter(grds), None))
+
+    @reactive.calc
+    def admin_ra_overview():
+        changed()
+        reactive.invalidate_later(REFRESH_SECONDS)    # shows RAs joining from their own sessions
+        w = who()
+        req(w is not None and w.role == "admin")
+        return ACCOUNTS.ra_overview(w)
+
+    def ra_label(a):
+        return a["name"] or "no roster name"
+
+    @render.ui
+    def admin_ras():
+        accounts = admin_ra_overview()
+        if not accounts:
+            return ui.p("No RA accounts yet.", class_="small text-muted")
+
+        def staff(a):
+            if not a["staff"]:
+                return ui.span("none", class_="text-muted")
+            return a["staff"] if a["active"] else ui.span(a["staff"], " (off the roster)", class_="text-muted")
+
+        rows = [ui.tags.tr(ui.tags.td(ra_label(a)), ui.tags.td(staff(a)), ui.tags.td(a["email"]),
+                           ui.tags.td(fmt_time(a["created_at"]) if a["created_at"] else ""))
+                for a in accounts]
+        return ui.div(ui.tags.table(
+            ui.tags.thead(ui.tags.tr(ui.tags.th("Name"), ui.tags.th("Staff"), ui.tags.th("Email"),
+                                     ui.tags.th("Joined"))),
+            ui.tags.tbody(*rows), class_="table table-sm roster"), class_="table-responsive")
+
+    @reactive.effect
+    def _admin_ra_choices():
+        ras = {a["user_id"]: f"{ra_label(a)} ({a['staff'] or 'no staff'}), {a['email']}"
+               for a in admin_ra_overview()}
+        with reactive.isolate():
+            cur = isolated("admin_pick_ra")
+        if list(ras) != admin_ra_last["ids"] or cur not in ras:
+            admin_ra_last["ids"] = list(ras)
+            ui.update_select("admin_pick_ra", choices=ras, selected=cur if cur in ras else next(iter(ras), None))
+
+    def confirm_admin_ra(kind, text, button):
+        uid = input.admin_pick_ra()
+        req(uid)
+        a = next((x for x in admin_ra_overview() if x["user_id"] == uid), None)
+        req(a)
+        label = a["name"] or a["email"]
+        pending.set((kind, uid, label))
+        ui.modal_show(ui.modal(text.format(name=label), title="Are you sure?", easy_close=True, footer=ui.div(
+            ui.modal_button("Cancel"),
+            ui.input_action_button("confirm_btn", button.format(name=label), class_="btn-danger"),
+            class_="d-flex gap-2")))
+
+    @reactive.effect
+    @reactive.event(input.admin_ra_unclaim_btn)
+    def _admin_ra_unclaim():
+        confirm_admin_ra("admin_ra_unclaim",
+                         "{name}'s account will be deleted and they won't be able to sign in. The name stays on the "
+                         "roster and becomes free again, so they can rejoin through the staff's invite link.",
+                         "Remove {name}'s sign-in")
+
+    @reactive.effect
+    @reactive.event(input.admin_ra_remove_btn)
+    def _admin_ra_remove():
+        confirm_admin_ra("admin_ra_remove",
+                         "{name} will be taken off the roster and their account deleted. Their past schedules stay. "
+                         "The name can be added again later in Team setup.",
+                         "Remove {name}")
 
     @reactive.effect
     @reactive.event(input.admin_staff_btn)

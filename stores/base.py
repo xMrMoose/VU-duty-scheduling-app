@@ -303,6 +303,11 @@ class BaseStore:
         """Every GRD and admin account: {user_id, email, role, team_ids, created_at}, oldest first."""
         raise NotImplementedError
 
+    def ra_accounts(self) -> list[dict]:
+        """Every RA account: {user_id, email, created_at, team_id, name, active}, oldest first. team_id and name are
+        the roster name it claimed (None if it has none); active is False when that name was taken off the roster."""
+        raise NotImplementedError
+
     def grd_invites(self) -> list[dict]:
         """Every GRD invite link (newest first), with the same fields as find_invite()."""
         raise NotImplementedError

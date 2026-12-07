@@ -262,3 +262,43 @@ def test_only_the_admin_manages_grds(svc):
     assert svc.read_link(token) is None
     assert not svc.turn_off_grd_invite(admin, inv["id"])          # already off
     assert svc.grd_overview(admin)["invites"][0]["state"] == "turned off"
+
+
+def test_admin_sees_and_removes_ra_accounts_after_their_grd_is_gone(svc):
+    uid, _ = svc.create_admin("admin@example.com")
+    admin = svc.identity(uid)
+    grd = make_grd(svc)
+    token = svc.create_staff_invite(grd, DEMO)
+    ana = svc.join_staff(token, "Ana", "ana@example.com", PW, PW)
+    brooke = svc.join_staff(token, "Brooke", "brooke@example.com", PW, PW)
+    svc.remove_grd(admin, grd.user_id)                                  # the staff has no GRD now
+
+    seen = {a["name"]: a for a in svc.ra_overview(admin)}
+    assert set(seen) == {"Ana", "Brooke"}
+    assert seen["Ana"]["email"] == "ana@example.com" and seen["Ana"]["staff"].startswith("Demo Hall Staff")
+
+    svc.admin_remove_ra(admin, ana.user_id)                             # sign-in only: the name stays, free again
+    with pytest.raises(AuthError):
+        svc.sign_in("ana@example.com", PW)
+    assert "Ana" in svc.store.roster(svc.store.team(DEMO))
+    assert "Ana" in svc.read_link(token)["open_names"]
+
+    svc.admin_remove_ra(admin, brooke.user_id, off_roster=True)         # off the roster too
+    with pytest.raises(AuthError):
+        svc.sign_in("brooke@example.com", PW)
+    assert "Brooke" not in svc.store.roster(svc.store.team(DEMO))
+    assert svc.ra_overview(admin) == []
+    with pytest.raises(AuthError):
+        svc.admin_remove_ra(admin, brooke.user_id)                      # already gone
+
+
+def test_only_the_admin_sees_or_removes_ra_accounts(svc):
+    grd = make_grd(svc)
+    token = svc.create_staff_invite(grd, DEMO)
+    ana = svc.join_staff(token, "Ana", "ana@example.com", PW, PW)
+    for w in (grd, ana):
+        with pytest.raises(PermissionError):
+            svc.ra_overview(w)
+        with pytest.raises(PermissionError):
+            svc.admin_remove_ra(w, ana.user_id)
+    assert svc.sign_in("ana@example.com", PW).ra_name == "Ana"

@@ -366,6 +366,28 @@ class AccountService:
             invites.append({**i, "state": state})
         return {"accounts": accounts, "invites": invites}
 
+    def ra_overview(self, who: Identity) -> list[dict]:
+        """For the admin screen: every RA account with its roster name and staff ("Good Counsel Staff (East
+        Campus)"), whichever GRD runs that staff, or none."""
+        self._require_admin(who)
+        teams = {t["id"]: t for t in self.store.teams()}
+        out = []
+        for a in self.store.ra_accounts():
+            t = teams.get(a["team_id"])
+            out.append({**a, "staff": f"{t['name']} ({t['area']})" if t else None})
+        return out
+
+    def admin_remove_ra(self, who: Identity, user_id: str, off_roster: bool = False) -> None:
+        """The admin deletes an RA's account, so they can't sign in and the name is free to claim again. With
+        off_roster, the name is also taken off the staff's roster (its past schedules stay)."""
+        self._require_admin(who)
+        row = next((a for a in self.store.ra_accounts() if a["user_id"] == user_id), None)
+        if row is None:
+            raise AuthError("That isn't an RA account.")
+        self._delete_account(user_id)
+        if off_roster and row["team_id"] and row["active"]:
+            self.store.deactivate_ra(row["team_id"], row["name"])
+
     def turn_off_grd_invite(self, who: Identity, invite_id: int) -> bool:
         self._require_admin(who)
         return self.store.revoke_invite(invite_id, "grd")

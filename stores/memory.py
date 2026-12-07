@@ -221,6 +221,18 @@ class MemoryStore(BaseStore):
         return [{**a, "team_ids": list(self._grd.get(a["user_id"], []))}
                 for a in self._accounts.values() if a["role"] in ("grd", "admin")]
 
+    def ra_accounts(self):
+        self._accounts_init()
+        out = []
+        for a in self._accounts.values():
+            if a["role"] != "ra":
+                continue
+            claim = next((k for k, v in self._claims.items() if v == a["user_id"]), None)
+            out.append({"user_id": a["user_id"], "email": a["email"], "created_at": a.get("created_at"),
+                        "team_id": claim[0] if claim else None, "name": claim[1] if claim else None,
+                        "active": bool(claim) and claim not in self._inactive})
+        return out
+
     def grd_invites(self):
         self._accounts_init()
         return [dict(i) for i in reversed(self._invites) if i["kind"] == "grd"]

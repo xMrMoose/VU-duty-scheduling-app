@@ -430,6 +430,14 @@ class PostgresStore(BaseStore):
                 "group by a.user_id order by a.created_at")).fetchall()
         return [dict(zip(("user_id", "email", "role", "display_name", "created_at", "team_ids"), r)) for r in rows]
 
+    def ra_accounts(self):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q(
+                "select a.user_id::text, a.email, a.created_at, r.team_id, r.name, coalesce(r.active, false) "
+                "from {s}.accounts a left join {s}.ras r on r.user_id = a.user_id "
+                "where a.role = 'ra' order by a.created_at")).fetchall()
+        return [dict(zip(("user_id", "email", "created_at", "team_id", "name", "active"), r)) for r in rows]
+
     def grd_invites(self):
         with self.pool.connection() as conn:
             rows = conn.execute(self._q(f"select {', '.join(self._INVITE_COLS)} from {{s}}.invites "
