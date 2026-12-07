@@ -4,6 +4,7 @@ This file lists every prompt our team gave Claude Code (Anthropic's coding assis
 RA duty scheduling app, as the assignment requires. Prompts are copied as typed, typos included. The only changes are:
 
 - A teammate's GitHub username is replaced with `[GitHub username]`, because this repo is public.
+- Teammates' names are replaced with `[teammate]`, for the same reason.
 - Context the editor attached automatically, such as which file was open, is left out. It was not part of the prompt.
 
 Some prompts started a Claude Code skill with a slash command, for example `/frontend-design`. Those are shown as the
@@ -251,3 +252,94 @@ Answers to Claude's questions:
 
 **51.** (11:25 pm)
 > lets rename to catch-up balance to more resemble what is needed, then we can commit and pish also can you go ahead and create a markdown file in the docs folder of all the prompts we have used here in this sesssion and any previous prompts you recall, we are required to document all rpompts per the instructions
+
+## December 7: demo accounts on a made-up Demo Campus, and setting up a live test
+
+**52.** (Mon 11:44 am)
+> could we make it so that the ra demo login is not tied to a specific staff, I want to have the RA demo still available even when the app goes live and when good Counsel uses it. How about this, lets make it so that we have a fake area and staff, the demo GRD and RA accounts will belond to this fake area. This will be the easiest way to have these separate logins. Lets create an area called Demo Campus, and the residence hall will be called Demo hall, the Demo GRD and Demo RA will belong to this area/staff
+
+**53.** (11:54 am)
+> commit and push
+
+**54.** (11:57 am)
+> can you update the final report with the new demo passwords if need be
+
+**55.** (11:58 am)
+> additionally, I am going to try a live demo with two others now, can you make the good counsel staff have one person that is not filled in for this live demo, the other 5 fake RAs on the GC staff already can be there for the sake of us live testing, can you have the other 5 RAs have a made up availability calednar submitted, for the live demo i will login as the admin and send the GRD join link to someone, they will join as the GRD of the Good Counsel Staff, that GRD will then send a sign up link to someone who will join as the remaining 6th RA as an actual account and then they will fill in an availaiblity, after they do that we wil actually optimize
+>
+> I am thinking if there is a better way to run this, because if we clear all of the GC data we would need to get a total of 6 accounts signed up, and then have 6 different calendars of availability to fill in which could take a while, do you have any suggestions here
+
+## December 7: new RAs, and waiting for the full staff before running
+
+**56.** (12:02 pm)
+> can you calrify what you mean the fairness table starts the new RA at zero, as in their catch up balance is zero or their total weekdays or weekends are zero
+
+**57.** (12:03 pm)
+> the GRD shoudl still eb able to tpy ein eac RA's current balance even if a preivous month was published, like in janruary scheduling a nwe RA comes along and december is still published but we want to edit for the new RA
+
+**58.** (1:49 pm)
+> lets add the warning, also as the admin i just tried to run the Good Counsel december scedhuler optimizer, right now it has the 5 people, and it let me run it, it should not let me run it untill all availabiities are submitted, we should use the numbers i submitted for the numer of ras under each staff/GRD and all availaiblities must be subitted to run, even if not every RA has joined the system, it should wait until all RAs have joined the staff, we can source how many RAs ust accept before we run it, this should also be refelcted in the availability submissions
+
+**59.** (2:16 pm)
+> commit and push these changes, i agree with the decision joined the staff should jus tmean that the name is there, nto necessarilt that they've created ab account
+
+## December 7: the Villanova look, RA colors and campus photos
+
+**60.** (2:44 pm)
+> /frontend-design the look is already very close, but could we do final touch ups to the website to get it to mirror the villanova residence life page linked below, us the same colors, flow, and feel, but maintian the organic and slighty naimation we have
+>
+> https://www.villanova.edu/university/residence-life.html
+
+**61.** (2:55 pm)
+> commit and push these changes, one small thing, when RAs create their accounts, they should be able to choose their color that they are in the calendar, they should be able to choose form a set of basic colors, but cannot choose the same color as someone else
+
+**62.** (3:05 pm)
+> on the login page, the duty calendars built fairly tag shouldn't have the lighter blue backing, thers a lot of white background, just like the villanova main webite and res life website can we have the opacity in the background, you can use villanova photos or villanova stock photos for these, below are the websites for reference:
+>
+> https://www.villanova.edu/university/residence-life.html
+>
+> https://www.villanova.edu/university.html
+
+**63.** (3:09 pm)
+> yes go ahead, and commit and push the color changes too
+
+**64.** (3:12 pm)
+> commit and push
+
+**65.** (3:23 pm)
+> is that image also used at the sign in/creation page when GRDs/RAs are creating their accounts
+
+**66.** (3:24 pm)
+> could we also try and do the same for all the other paegs as well once you sign in, using a difference image, i want to see if it would look better or not, we could make it more sublte or do it in a different way because I want some more pop that it adds to the other pages
+
+**67.** (3:25 pm)
+> lets use option 1 and proceed
+
+**68.** (sent while Claude was still working on prompt 67)
+> we are going in the wrong direction, i do not want it to be a band at the top, i want it to be a high opacity background simply just replace the view we had before but use that as the furthest most bacground and make it transparent like the villanova websites
+
+**69.** (3:31 pm)
+> can you lower the --wash value to 0.5, then we will commit and push
+
+**70.** (3:33 pm)
+> one mre quick change to make, the sign up page has the church nackground photo at first it appears and then the whole lanscape comes in
+
+**71.** (3:34 pm)
+> commit and push
+
+## December 7: the first live test run
+
+What happened in this test is written up in [live_test_2026-12-07.md](live_test_2026-12-07.md).
+
+**72.** (3:58 pm)
+> we just did a demo run and created a calendar, it mostly all worked, two errors we ran into:
+>
+> the first time the GRD [teammate] pressed on the AI summary it provided an error saying it wasn't able to, eh pressed it again and then it was able to do it
+>
+> I also want to clear something up about new RAs coing into the system, when we created the december calendar [teammate] has a catch up balance around the other RAs, but in the fairness check his catch up balance is significantly negative
+
+**73.** (4:08 pm)
+> commit and push, for now we are going to make the assumption that when the new semester starts all RAs starting balances go back to zero, so when a new RA joins next semester even starts at the same starting point of Weekends and Weekdays that then gets carried forward (lets make these changes as well and then commit and push them)
+
+**74.** (4:17 pm)
+> lets commit and push, also lets save a markdown file somewhere in the shared github repo to record the test run we just ran so that we can discuss it in the future and record our prompts i the prompt log
