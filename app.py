@@ -110,6 +110,11 @@ app_ui = ui.page_fluid(
                      "File:Villanova_University_A_panoramic_shot.jpg", target="_blank", rel="noopener"),
            " by Alertjean, ", ui.tags.a("CC BY 3.0", href="https://creativecommons.org/licenses/by/3.0/",
                                         target="_blank", rel="noopener"),
+           ", resized and tinted. Background photo: ",
+           ui.tags.a("St. Thomas of Villanova Church", href="https://commons.wikimedia.org/wiki/"
+                     "File:Villanova_University_Kyrka.jpg", target="_blank", rel="noopener"),
+           " by Sofia j, ", ui.tags.a("CC BY-SA 4.0", href="https://creativecommons.org/licenses/by-sa/4.0/",
+                                      target="_blank", rel="noopener"),
            ", resized and tinted.", class_="app-footer"),
     ui.tags.script(APP_JS),
 )

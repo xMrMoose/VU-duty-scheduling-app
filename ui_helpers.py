@@ -129,6 +129,20 @@ POLISH_CSS = """
 #grd_nav .nav-link.active, #grd_nav .nav-link:hover { color:#fff; border-bottom-color:var(--accent-soft); }
 #grd_nav .nav-link:focus-visible { outline:2px solid #fff; outline-offset:-4px; box-shadow:none; }
 
+/* behind every page: St. Thomas of Villanova Church, in greys under a light blue wash, fixed while the page scrolls,
+   so the white panels sit on the campus the way the university sets cards over a tinted photo. Photo: "Villanova
+   University Kyrka" by Sofia j, CC BY-SA 4.0, via Wikimedia Commons; resized and tinted here. */
+:root { --wash:rgba(120,150,205,.5); }
+body::before { content:""; position:fixed; inset:0; z-index:-2; background:url("church.jpg") center 30% / cover no-repeat;
+               filter:grayscale(1) contrast(1.05); }
+body::after { content:""; position:fixed; inset:0; z-index:-1; background:var(--wash); }
+body { background:transparent; }
+html { background:var(--bg); }
+/* words that sit straight on the photo are white */
+.app-footer { color:rgba(255,255,255,.88) !important; text-shadow:0 1px 6px rgba(0,30,70,.45); }
+.app-footer a { color:#fff; }
+label[for="setup_staff"], #setup_staff-label { color:#fff; text-shadow:0 1px 6px rgba(0,30,70,.45); }
+
 /* a grey band behind a group of buttons, like the link strip on the university's pages */
 .action-band { background:var(--band); border-radius:var(--r-md); padding:12px; }
 .app-bar .who { display:flex; align-items:center; gap:8px; font-size:14px; color:#fff; }
