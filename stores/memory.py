@@ -132,17 +132,18 @@ class MemoryStore(BaseStore):
         if (name not in self._rosters.get(team_id, []) or (team_id, name) in self._inactive
                 or (team_id, name) in self._claims or self.account_by_email(email) or user_id in self._accounts):
             return False
-        self._accounts[user_id] = {"user_id": user_id, "email": email, "role": "ra"}
+        self._accounts[user_id] = {"user_id": user_id, "email": email, "role": "ra", "display_name": None}
         self._claims[team_id, name] = user_id
         return True
 
-    def create_grd_account(self, user_id, email, team_ids, invite_id=None, role="grd"):
+    def create_grd_account(self, user_id, email, team_ids, invite_id=None, role="grd", display_name=None):
         self._accounts_init()
         if self.account_by_email(email) or user_id in self._accounts:
             return False
         if invite_id is not None and not self.use_invite(invite_id):
             return False
-        self._accounts[user_id] = {"user_id": user_id, "email": email, "role": role}
+        self._accounts[user_id] = {"user_id": user_id, "email": email, "role": role, "display_name": display_name,
+                                   "created_at": datetime.now(timezone.utc)}
         self._grd[user_id] = list(team_ids)
         return True
 
@@ -162,7 +163,7 @@ class MemoryStore(BaseStore):
         if replace:
             self.revoke_invites(kind, team_id=team_id, user_id=user_id)
         self._invites.append({"id": len(self._invites) + 1, "kind": kind, "token_hash": token_hash,
-                              "team_id": team_id, "team_ids": list(team_ids) if team_ids else None,
+                              "team_id": team_id, "team_ids": list(team_ids) if team_ids is not None else None,
                               "user_id": user_id, "created_by": created_by, "created_at": datetime.now(timezone.utc),
                               "expires_at": expires_at, "revoked_at": None, "used_at": None})
 
@@ -195,3 +196,26 @@ class MemoryStore(BaseStore):
         live = [i for i in self._invites if i["kind"] == "staff" and i["team_id"] == team_id
                 and i["revoked_at"] is None and i["expires_at"] > now]
         return dict(live[-1]) if live else None
+
+    def grd_accounts(self):
+        self._accounts_init()
+        return [{**a, "team_ids": list(self._grd.get(a["user_id"], []))}
+                for a in self._accounts.values() if a["role"] in ("grd", "admin")]
+
+    def grd_invites(self):
+        self._accounts_init()
+        return [dict(i) for i in reversed(self._invites) if i["kind"] == "grd"]
+
+    def revoke_invite(self, invite_id, kind):
+        self._accounts_init()
+        now = datetime.now(timezone.utc)
+        for i in self._invites:
+            if i["id"] == invite_id and i["kind"] == kind and i["revoked_at"] is None and i["used_at"] is None:
+                i["revoked_at"] = now
+                return True
+        return False
+
+    def set_grd_teams(self, user_id, team_ids):
+        self._accounts_init()
+        if user_id in self._grd:
+            self._grd[user_id] = list(team_ids)

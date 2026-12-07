@@ -1,8 +1,9 @@
-"""Admin tasks for the pilot (there is no admin screen yet). Run from the "Duty Scheduling App" folder; needs
-DATABASE_URL, SUPABASE_URL and SUPABASE_SECRET_KEY in .env.
+"""Admin tasks from the command line. Run from the "Duty Scheduling App" folder; needs DATABASE_URL, SUPABASE_URL and
+SUPABASE_SECRET_KEY in .env. Day to day, the admin makes GRD invite links on the app's Admin tab instead.
 
+    python db/admin.py admin EMAIL [--name NAME]  # make the admin account (or a new set-password link for it)
     python db/admin.py demo-accounts              # (re)create the demo GRD and demo RA, new passwords
-    python db/admin.py grd-invite STAFF_ID ...    # single-use invite link for a real GRD (14 days)
+    python db/admin.py grd-invite [STAFF_ID ...]  # single-use GRD invite link (14 days); no ids = GRD picks the area
     python db/admin.py demo-fill STAFF_ID on|off  # made-up availability for this staff's missing submissions
 
 The demo accounts are meant to be shared (the professor and classmates sign in with them), so they are written to
@@ -79,7 +80,7 @@ def demo_accounts(svc: AccountService) -> None:
 
     grd_pw, ra_pw = new_password(), new_password()
     gid = svc.auth.create_user(DEMO_GRD, grd_pw)
-    if not svc.store.create_grd_account(gid, DEMO_GRD, demo_staffs):
+    if not svc.store.create_grd_account(gid, DEMO_GRD, demo_staffs, display_name="Demo GRD"):
         svc.auth.delete_user(gid)
         sys.exit("Couldn't save the demo GRD account.")
     rid = svc.auth.create_user(DEMO_RA, ra_pw)
@@ -92,13 +93,24 @@ def demo_accounts(svc: AccountService) -> None:
     print(f"Demo GRD and demo RA created. Emails and passwords are in {out.relative_to(APP_DIR)}")
 
 
+def admin_account(svc: AccountService, email: str, base_url: str, name: str | None = None) -> None:
+    """The admin's account. Its first password is random and never shown; the admin opens the one-time link (24
+    hours) to set their own. The link goes only to data/private/ (gitignored) and is never printed."""
+    _, token = svc.create_admin(email, name)
+    PRIVATE.mkdir(parents=True, exist_ok=True)
+    out = PRIVATE / "admin_link.md"
+    out.write_text(f"Admin set-password link, made {datetime.now():%Y-%m-%d %H:%M}, works once within 24 hours:\n\n"
+                   f"{base_url.rstrip('/')}/?reset={token}\n", encoding="utf-8")
+    print(f"Admin account ready. Open the one-time link in {out.relative_to(APP_DIR)} to set its password.")
+
+
 def grd_invite(svc: AccountService, staff_ids: list[str], base_url: str) -> None:
     token = svc.create_grd_invite(staff_ids)
     PRIVATE.mkdir(parents=True, exist_ok=True)
     out = PRIVATE / "grd_invites.md"
     with out.open("a", encoding="utf-8") as f:
-        f.write(f"- {datetime.now():%Y-%m-%d %H:%M}, for {', '.join(staff_ids)}, single use, 14 days: "
-                f"{base_url.rstrip('/')}/?join={token}\n")
+        f.write(f"- {datetime.now():%Y-%m-%d %H:%M}, for {', '.join(staff_ids) or 'the area the GRD picks'}, "
+                f"single use, 14 days: {base_url.rstrip('/')}/?join={token}\n")
     print(f"GRD invite link written to {out.relative_to(APP_DIR)}. Send it to the GRD yourself.")
 
 
@@ -112,9 +124,13 @@ def demo_fill(svc: AccountService, staff_id: str, on: bool) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("admin")
+    a.add_argument("email")
+    a.add_argument("--name", help="the admin's own name, shown in the app")
+    a.add_argument("--url", default=LIVE_URL)
     sub.add_parser("demo-accounts")
     g = sub.add_parser("grd-invite")
-    g.add_argument("staff_ids", nargs="+")
+    g.add_argument("staff_ids", nargs="*")
     g.add_argument("--url", default=LIVE_URL)
     d = sub.add_parser("demo-fill")
     d.add_argument("staff_id")
@@ -122,7 +138,9 @@ def main() -> None:
     args = p.parse_args()
     svc = connect()
     try:
-        if args.cmd == "demo-accounts":
+        if args.cmd == "admin":
+            admin_account(svc, args.email, args.url, args.name)
+        elif args.cmd == "demo-accounts":
             demo_accounts(svc)
         elif args.cmd == "grd-invite":
             grd_invite(svc, args.staff_ids, args.url)

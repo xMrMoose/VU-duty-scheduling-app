@@ -116,10 +116,14 @@ Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the
 
 ## Phase 6: Final deploy (Mon)
 
-- [ ] Add a GitHub Actions job that queries Supabase every few days so the free project doesn't pause
-      (`.github/workflows/keepalive.yml`; needs the `DATABASE_URL` repository secret)
+- [x] Add a GitHub Actions job that queries Supabase every few days so the free project doesn't pause
+      (`.github/workflows/keepalive.yml`, with the `DATABASE_URL` repository secret; first run passed Dec 6)
 - [x] Redeploy, with the Supabase secrets set on Connect Cloud, and check that the live app is running the latest version
       (Connect Cloud redeploys on every push to `main`; checked Dec 6 that the live page has the Phase 5 code)
+- [x] Added Dec 6: **Admin account and GRD sign-up.** The admin (made once with `python db/admin.py admin EMAIL`, which
+      writes a one-time set-password link to `data/private/`) gets an Admin tab: make single-use GRD invite links, turn
+      them off, see each GRD's area, change it, or remove a GRD. A GRD opens the link, picks the area they're in charge
+      of, and creates their account with their name, email and password; they run every staff in that area. 73 tests pass
 - [ ] Check the live URL by hand: sign in with the demo accounts in [demo_accounts.md](demo_accounts.md) and click through
 
 ## Phase 7: Live run (a separate session, by Tue 6 pm)

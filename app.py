@@ -49,10 +49,12 @@ LOCAL_USERS: dict[str, str] = {}
 if LOCAL_MODE:                          # demo accounts that exist only in this process, for local testing
     STORE.roster(STORE.team(DEMO_TEAM))
     _gid = ACCOUNTS.auth.create_user("grd@local.test", secrets.token_urlsafe(16))
-    STORE.create_grd_account(_gid, "grd@local.test", [t["id"] for t in STORE.teams()])
+    STORE.create_grd_account(_gid, "grd@local.test", [t["id"] for t in STORE.teams()], display_name="Demo GRD")
     _rid = ACCOUNTS.auth.create_user("ana@local.test", secrets.token_urlsafe(16))
     STORE.create_ra_account(_rid, "ana@local.test", DEMO_TEAM, "Ana")
-    LOCAL_USERS = {"grd": _gid, "ra": _rid}
+    _aid = ACCOUNTS.auth.create_user("admin@local.test", secrets.token_urlsafe(16))
+    STORE.create_grd_account(_aid, "admin@local.test", [], role="admin", display_name="Demo Admin")
+    LOCAL_USERS = {"grd": _gid, "ra": _rid, "admin": _aid}
 
 FONTS = ("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700"
          "&family=Sorts+Mill+Goudy&display=swap")
@@ -136,7 +138,8 @@ def signin_ui(note=None):
     if LOCAL_MODE:
         parts += [ui.hr(), ui.p(ui.tags.small("Local demo mode: no database, data is lost on restart."),
                                 class_="text-muted mb-2"),
-                  ui.div(ui.input_action_button("local_grd", "Demo GRD", class_="btn-outline-secondary"),
+                  ui.div(ui.input_action_button("local_admin", "Demo admin", class_="btn-outline-secondary"),
+                         ui.input_action_button("local_grd", "Demo GRD", class_="btn-outline-secondary"),
                          ui.input_action_button("local_ra", "Demo RA (Ana)", class_="btn-outline-secondary"),
                          class_="d-flex gap-2")]
     return ui.card(ui.card_body(*parts), class_="auth-card")
@@ -156,11 +159,27 @@ def join_staff_ui(link):
     ), class_="auth-card")
 
 
+def area_choices():
+    """Area name -> "East Campus (Good Counsel, Sheehan, Sullivan)" for the area pickers."""
+    out = {}
+    for area in ACCOUNTS.areas():
+        staffs = [t["name"].removesuffix(" Staff") for t in STORE.teams() if t["area"] == area]
+        out[area] = f"{area} ({'; '.join(staffs)})"
+    return out
+
+
 def join_grd_ui(link):
-    names = ", ".join(STORE.team(t)["name"] for t in link["team_ids"])
+    if link["team_ids"]:
+        names = ", ".join(STORE.team(t)["name"] for t in link["team_ids"])
+        scope = [ui.p(f"You'll run: {names}. This link works once.", class_="text-muted small")]
+    else:
+        scope = [ui.p("Choose the area you're in charge of for duty scheduling; you'll run every staff in it. "
+                      "This link works once.", class_="text-muted small"),
+                 ui.input_select("g_area", "Your area", {"": "Pick your area", **area_choices()}, width="100%")]
     return ui.card(ui.card_body(
         ui.h4("Create your GRD account"),
-        ui.p(f"You'll run: {names}. This link works once.", class_="text-muted small"),
+        *scope,
+        ui.input_text("g_name", "Your name", placeholder="First and last name", autocomplete="name", width="100%"),
         ui.input_text("g_email", "Email", autocomplete="username", width="100%"),
         ui.input_password("g_pw", "Password (at least 8 characters)", width="100%"),
         ui.input_password("g_pw2", "Password again", width="100%"),
@@ -235,7 +254,37 @@ def grd_ui(w):
             col_widths=(5, 7),
         ),
     )
-    return ui.navset_underline(ui.nav_panel("Build schedule", build), ui.nav_panel("Team setup", setup), id="grd_nav")
+    panels = [ui.nav_panel("Build schedule", build), ui.nav_panel("Team setup", setup)]
+    if w.role == "admin":
+        panels.append(ui.nav_panel("Admin", admin_ui()))
+    return ui.navset_underline(*panels, id="grd_nav")
+
+
+def admin_ui():
+    return ui.layout_columns(
+        ui.card(
+            ui.card_header("Invite a GRD"),
+            ui.p("Make a link and send it to the GRD yourself (email, text). They open it, choose the area they're in "
+                 "charge of, and create their account with an email and password. Each link works once, for 14 days, "
+                 "and is shown only when you make it.", class_="small text-muted"),
+            ui.input_action_button("admin_invite_btn", "Make GRD invite link", class_="btn-primary"),
+            ui.output_ui("admin_new_link"),
+            ui.h6("GRD invite links", class_="mt-3"),
+            ui.output_ui("admin_invites"),
+        ),
+        ui.card(
+            ui.card_header("GRD accounts"),
+            ui.output_ui("admin_grds"),
+            ui.hr(),
+            ui.input_select("admin_pick_grd", "Manage a GRD", {}, width="100%"),
+            ui.div(ui.input_select("admin_area", "Area", {"": "Pick an area", **area_choices()}, width="100%"),
+                   class_="mt-1"),
+            ui.div(ui.input_action_button("admin_area_btn", "Change area", class_="btn-outline-primary"),
+                   ui.input_action_button("admin_remove_btn", "Remove GRD", class_="btn-outline-danger"),
+                   class_="d-flex gap-2"),
+        ),
+        col_widths=(6, 6),
+    )
 
 
 def ra_ui(w):
@@ -333,7 +382,7 @@ def server(input, output, session):
         if w is None:
             return None
         role = {"admin": "Admin", "grd": "GRD", "ra": f"RA · {w.ra_name}"}[w.role]
-        return ui.span(f"{w.email} · {role}", ui.input_action_link("sign_out", "Sign out"), class_="who")
+        return ui.span(f"{w.name or w.email} · {role}", ui.input_action_link("sign_out", "Sign out"), class_="who")
 
     @render.ui
     def page():
@@ -392,7 +441,9 @@ def server(input, output, session):
     async def _join_grd():
         lk = link()
         req(lk)
-        await attempt(lambda: ACCOUNTS.join_grd(lk[1], input.g_email(), input.g_pw(), input.g_pw2()))
+        area = input.g_area() if not lk[2]["team_ids"] else None
+        await attempt(lambda: ACCOUNTS.join_grd(lk[1], input.g_email(), input.g_pw(), input.g_pw2(), area=area,
+                                                name=input.g_name()))
 
     @reactive.effect
     @reactive.event(input.r_btn)
@@ -406,6 +457,11 @@ def server(input, output, session):
         @reactive.event(input.local_grd)
         async def _local_grd():
             await signed_in(ACCOUNTS.identity(LOCAL_USERS["grd"]))
+
+        @reactive.effect
+        @reactive.event(input.local_admin)
+        async def _local_admin():
+            await signed_in(ACCOUNTS.identity(LOCAL_USERS["admin"]))
 
         @reactive.effect
         @reactive.event(input.local_ra)
@@ -1307,11 +1363,135 @@ def server(input, output, session):
         if not p:
             return
         kind, tid, name = p
+        if kind == "remove_grd":
+            admin_action(lambda f: ACCOUNTS.remove_grd(f, tid), f"{name}'s GRD account removed.")
+            return
         if kind == "unclaim":
             setup_action(lambda f: ACCOUNTS.remove_claim(f, tid, name), f"{name}'s sign-in removed.")
         else:
             setup_action(lambda f: ACCOUNTS.remove_ra(f, tid, name), f"{name} removed from the roster.")
         new_reset.set(None)
+
+    # ---------------- admin: GRD accounts and invite links ----------------
+    admin_link = reactive.value(None)          # the GRD invite link just made, shown once
+    admin_pick_last = {"ids": None}            # GRD choices last sent, so the 10-second refresh keeps the selection
+
+    def admin_action(fn, done_msg=None):
+        f = fresh()
+        if f is None or f.role != "admin":
+            return False
+        try:
+            fn(f)
+        except (AuthError, PermissionError) as e:
+            fail(str(e))
+            return False
+        except Exception:
+            fail("That didn't work, nothing was changed. Try again in a minute.")
+            return False
+        bump()
+        if done_msg:
+            ui.notification_show(done_msg, type="message")
+        return True
+
+    @reactive.calc
+    def admin_overview():
+        changed()
+        reactive.invalidate_later(REFRESH_SECONDS)    # shows GRDs joining from their own sessions
+        w = who()
+        req(w is not None and w.role == "admin")
+        return ACCOUNTS.grd_overview(w)
+
+    @reactive.effect
+    @reactive.event(input.admin_invite_btn)
+    def _admin_invite():
+        out = {}
+        if admin_action(lambda f: out.update(token=ACCOUNTS.admin_grd_invite(f))):
+            admin_link.set(app_url(join=out["token"]))
+
+    @render.ui
+    def admin_new_link():
+        url = admin_link()
+        if not url:
+            return None
+        return link_field("grd_link_url", url, "Send it to the GRD yourself. It works once, for 14 days, and is shown "
+                                               "only now; if it's lost, turn it off and make a new one.")
+
+    @render.ui
+    def admin_invites():
+        invites = admin_overview()["invites"]
+        if not invites:
+            return ui.p("No GRD links yet.", class_="small text-muted")
+        rows = []
+        for i in invites[:15]:
+            off = (ui.tags.button("Turn off", type="button", class_="btn btn-sm btn-link text-danger p-0",
+                                  onclick=f"Shiny.setInputValue('admin_invite_off', {int(i['id'])}, "
+                                          "{priority: 'event'})")
+                   if i["state"] == "open" else None)
+            rows.append(ui.tags.tr(ui.tags.td(fmt_time(i["created_at"])), ui.tags.td(fmt_time(i["expires_at"])),
+                                   ui.tags.td(i["state"]), ui.tags.td(off)))
+        return ui.tags.table(
+            ui.tags.thead(ui.tags.tr(ui.tags.th("Made"), ui.tags.th("Expires"), ui.tags.th("State"), ui.tags.th(""))),
+            ui.tags.tbody(*rows), class_="table table-sm roster")
+
+    @reactive.effect
+    @reactive.event(input.admin_invite_off)
+    def _admin_invite_off():
+        iid = input.admin_invite_off()
+        if not isinstance(iid, int):
+            return
+        if admin_action(lambda f: ACCOUNTS.turn_off_grd_invite(f, iid), "GRD invite link turned off."):
+            admin_link.set(None)
+
+    @render.ui
+    def admin_grds():
+        accounts = admin_overview()["accounts"]
+        rows = [ui.tags.tr(ui.tags.td(a.get("display_name") or ui.span("no name", class_="text-muted")),
+                           ui.tags.td(a["email"]),
+                           ui.tags.td("Admin (all staffs)" if a["role"] == "admin" else ", ".join(a["areas"]) or "none"),
+                           ui.tags.td(fmt_time(a["created_at"])))
+                for a in accounts]
+        return ui.tags.table(
+            ui.tags.thead(ui.tags.tr(ui.tags.th("Name"), ui.tags.th("Email"), ui.tags.th("Area"),
+                                     ui.tags.th("Joined"))),
+            ui.tags.tbody(*rows), class_="table table-sm roster")
+
+    @reactive.effect
+    def _admin_pick_choices():
+        grds = {a["user_id"]: (f"{a['display_name']} ({a['email']}), " if a.get("display_name") else f"{a['email']}, ")
+                + (", ".join(a["areas"]) or "no area")
+                for a in admin_overview()["accounts"] if a["role"] == "grd"}
+        with reactive.isolate():
+            cur = isolated("admin_pick_grd")
+        if list(grds) != admin_pick_last["ids"] or cur not in grds:
+            admin_pick_last["ids"] = list(grds)
+            ui.update_select("admin_pick_grd", choices=grds, selected=cur if cur in grds else next(iter(grds), None))
+
+    @reactive.effect
+    @reactive.event(input.admin_area_btn)
+    def _admin_area():
+        uid, area = input.admin_pick_grd(), input.admin_area()
+        req(uid)
+        if not area:
+            fail("Pick an area first.")
+            return
+        admin_action(lambda f: ACCOUNTS.set_grd_area(f, uid, area), f"Area changed to {area}.")
+
+    @reactive.effect
+    @reactive.event(input.admin_remove_btn)
+    def _admin_remove():
+        uid = input.admin_pick_grd()
+        req(uid)
+        acct = STORE.get_account(uid)
+        req(acct)
+        label = acct.get("display_name") or acct["email"]
+        pending.set(("remove_grd", uid, label))
+        ui.modal_show(ui.modal(
+            f"{label}'s GRD account will be deleted and they won't be able to sign in. Their staffs' rosters, "
+            "availability and schedules stay. You can invite them again later.",
+            title="Are you sure?", easy_close=True, footer=ui.div(
+                ui.modal_button("Cancel"),
+                ui.input_action_button("confirm_btn", "Remove GRD", class_="btn-danger"),
+                class_="d-flex gap-2")))
 
     # ---------------- RA ----------------
     @reactive.calc

@@ -270,9 +270,9 @@ class PostgresStore(BaseStore):
 
     def _account(self, where: str, value) -> dict | None:
         with self.pool.connection() as conn:
-            row = conn.execute(self._q(f"select user_id::text, email, role from {{s}}.accounts where {where} = %s"),
-                               (value,)).fetchone()
-        return dict(zip(("user_id", "email", "role"), row)) if row else None
+            row = conn.execute(self._q(f"select user_id::text, email, role, display_name from {{s}}.accounts "
+                                       f"where {where} = %s"), (value,)).fetchone()
+        return dict(zip(("user_id", "email", "role", "display_name"), row)) if row else None
 
     def get_account(self, user_id):
         return self._account("user_id", user_id)
@@ -325,13 +325,13 @@ class PostgresStore(BaseStore):
             return False
         return True
 
-    def create_grd_account(self, user_id, email, team_ids, invite_id=None, role="grd"):
+    def create_grd_account(self, user_id, email, team_ids, invite_id=None, role="grd", display_name=None):
         try:
             with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
                 if invite_id is not None and not self._use_invite(cur, invite_id):
                     raise _Rollback()
-                cur.execute(self._q("insert into {s}.accounts (user_id, email, role) values (%s, %s, %s)"),
-                            (user_id, email, role))
+                cur.execute(self._q("insert into {s}.accounts (user_id, email, role, display_name) "
+                                    "values (%s, %s, %s, %s)"), (user_id, email, role, display_name))
                 cur.executemany(self._q("insert into {s}.grd_staffs (user_id, team_id) values (%s, %s)"),
                                 [(user_id, t) for t in team_ids])
         except (_Rollback, psycopg.errors.UniqueViolation):
@@ -394,6 +394,35 @@ class PostgresStore(BaseStore):
                 "and revoked_at is null and expires_at > now() order by created_at desc limit 1"),
                 (team_id,)).fetchone()
         return self._invite_row(row)
+
+    def grd_accounts(self):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q(
+                "select a.user_id::text, a.email, a.role, a.display_name, a.created_at, "
+                "coalesce(array_agg(g.team_id order by t.sort_order) filter (where g.team_id is not null), "
+                "'{{}}'::text[]) "
+                "from {s}.accounts a left join {s}.grd_staffs g on g.user_id = a.user_id "
+                "left join {s}.staffs t on t.id = g.team_id where a.role in ('grd', 'admin') "
+                "group by a.user_id order by a.created_at")).fetchall()
+        return [dict(zip(("user_id", "email", "role", "display_name", "created_at", "team_ids"), r)) for r in rows]
+
+    def grd_invites(self):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q(f"select {', '.join(self._INVITE_COLS)} from {{s}}.invites "
+                                        "where kind = 'grd' order by created_at desc")).fetchall()
+        return [self._invite_row(r) for r in rows]
+
+    def revoke_invite(self, invite_id, kind):
+        with self.pool.connection() as conn, conn.cursor() as cur:
+            cur.execute(self._q("update {s}.invites set revoked_at = now() where id = %s and kind = %s "
+                                "and revoked_at is null and used_at is null"), (invite_id, kind))
+            return cur.rowcount == 1
+
+    def set_grd_teams(self, user_id, team_ids):
+        with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            cur.execute(self._q("delete from {s}.grd_staffs where user_id = %s"), (user_id,))
+            cur.executemany(self._q("insert into {s}.grd_staffs (user_id, team_id) values (%s, %s)"),
+                            [(user_id, t) for t in team_ids])
 
 
 class _Rollback(Exception):

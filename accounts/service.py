@@ -2,7 +2,10 @@
 
 - An RA joins once through the staff's invite link: picks an unclaimed roster name, enters an email and password.
   The account is created already confirmed, so no email is sent. Each name can be claimed once.
-- A GRD joins through a single-use GRD invite link that the admin creates (db/admin.py).
+- The admin account is made once from the command line (db/admin.py admin EMAIL), which prints nothing secret: it
+  writes a one-time set-password link to data/private/.
+- A GRD joins through a single-use GRD invite link that the admin makes in the app (or with db/admin.py). Unless the
+  link names the staffs, the GRD picks the area they run when they create the account, and gets its staffs.
 - A GRD can make a one-time password reset link for an RA (24 hours).
 - Links are long random tokens. Only a SHA-256 hash is stored, so a link is shown once, when it is made.
 
@@ -37,6 +40,7 @@ class Identity:
     team_ids: tuple[str, ...] = field(default=())     # staffs a GRD runs (all staffs for an admin)
     ra_team: str | None = None                         # an RA's staff and roster name
     ra_name: str | None = None
+    name: str | None = None                            # a GRD's or the admin's own name (an RA's is ra_name)
 
     @property
     def is_grd(self) -> bool:
@@ -56,6 +60,13 @@ def clean_email(email: str) -> str:
     if not EMAIL.match(email):
         raise AuthError("Enter a valid email address.")
     return email
+
+
+def clean_name(name: str) -> str:
+    name = re.sub(r"\s+", " ", (name or "").strip())
+    if not name or len(name) > 80:
+        raise AuthError("Enter your name (up to 80 characters).")
+    return name
 
 
 def check_password(password: str, confirm: str | None = None) -> None:
@@ -89,10 +100,11 @@ class AccountService:
         acct = self.store.get_account(user_id)
         if acct is None:
             return None
+        name = acct.get("display_name")
         if acct["role"] == "admin":
-            return Identity(user_id, acct["email"], "admin", tuple(t["id"] for t in self.store.teams()))
+            return Identity(user_id, acct["email"], "admin", tuple(t["id"] for t in self.store.teams()), name=name)
         if acct["role"] == "grd":
-            return Identity(user_id, acct["email"], "grd", tuple(self.store.grd_teams(user_id)))
+            return Identity(user_id, acct["email"], "grd", tuple(self.store.grd_teams(user_id)), name=name)
         claim = self.store.ra_claim(user_id)
         if claim is None:
             return None
@@ -150,18 +162,38 @@ class AccountService:
             raise AuthError("That name was just claimed by someone else. If it's yours, tell your GRD.")
         return self.identity(user_id)
 
-    def join_grd(self, token: str, email: str, password: str, confirm: str) -> Identity:
-        """A GRD creates their account through a single-use GRD invite link."""
+    def areas(self) -> list[str]:
+        """Area names that have at least one staff, in campus order."""
+        seen = []
+        for t in self.store.teams():
+            if t["area"] not in seen:
+                seen.append(t["area"])
+        return seen
+
+    def area_teams(self, area: str) -> list[str]:
+        return [t["id"] for t in self.store.teams() if t["area"] == area]
+
+    def join_grd(self, token: str, email: str, password: str, confirm: str, area: str | None = None,
+                 name: str = "") -> Identity:
+        """A GRD creates their account through a single-use GRD invite link, with their own name (so the admin can
+        see who each GRD is). If the link doesn't name the staffs, the GRD picks their area and runs every staff in
+        it."""
         inv = self.read_link(token)
         if inv is None or inv["kind"] != "grd":
             raise AuthError("This GRD invite link has expired or was already used.")
+        name = clean_name(name)
+        team_ids = list(inv["team_ids"] or [])
+        if not team_ids:
+            if area not in self.areas():
+                raise AuthError("Pick the area you run.")
+            team_ids = self.area_teams(area)
         email = clean_email(email)
         check_password(password, confirm)
         if self.store.account_by_email(email):
             raise AuthError("That email already has an account. Sign in instead.")
         user_id = self.auth.create_user(email, password)
         try:
-            ok = self.store.create_grd_account(user_id, email, inv["team_ids"], invite_id=inv["id"])
+            ok = self.store.create_grd_account(user_id, email, team_ids, invite_id=inv["id"], display_name=name)
         except Exception:
             self.auth.delete_user(user_id)
             raise
@@ -253,13 +285,86 @@ class AccountService:
                               user_id=row["user_id"], created_by=who.user_id, replace=True)
         return token
 
-    # ---- admin (db/admin.py) -----------------------------------------------------------------------------------
-    def create_grd_invite(self, team_ids: list[str]) -> str:
+    # ---- admin ---------------------------------------------------------------------------------------------------
+    def create_grd_invite(self, team_ids: list[str] | None = None, created_by: str | None = None) -> str:
+        """A single-use GRD invite link (14 days). With no team_ids the GRD picks their area when joining.
+        Returns the token (shown once)."""
+        team_ids = list(team_ids or [])
         known = {t["id"] for t in self.store.teams()}
         unknown = [t for t in team_ids if t not in known]
-        if not team_ids or unknown:
+        if unknown:
             raise ValueError(f"unknown staff ids: {unknown}")
         token = new_token()
         self.store.add_invite("grd", hash_token(token), datetime.now(timezone.utc) + timedelta(days=GRD_INVITE_DAYS),
-                              team_ids=list(team_ids))
+                              team_ids=team_ids, created_by=created_by)
         return token
+
+    def create_admin(self, email: str, name: str | None = None) -> tuple[str, str]:
+        """Make the admin account, or find it if it exists, and return (user_id, token for a one-time set-password
+        link). The account's first password is random and never shown; the admin sets their own with the link."""
+        email = clean_email(email)
+        name = clean_name(name) if name else None
+        acct = self.store.account_by_email(email)
+        if acct is not None and acct["role"] != "admin":
+            raise ValueError(f"{email} already has a {acct['role']} account")
+        if acct is None:
+            user_id = self.auth.find_user_id(email)          # left over from an earlier, half-finished try
+            if user_id is None:
+                user_id = self.auth.create_user(email, secrets.token_urlsafe(24))
+            if not self.store.create_grd_account(user_id, email, [], role="admin", display_name=name):
+                raise ValueError(f"couldn't create the admin account for {email}")
+        else:
+            user_id = acct["user_id"]
+        token = new_token()
+        self.store.add_invite("reset", hash_token(token), datetime.now(timezone.utc) + timedelta(hours=RESET_HOURS),
+                              user_id=user_id, replace=True)
+        return user_id, token
+
+    def _require_admin(self, who: Identity) -> None:
+        if who is None or who.role != "admin":
+            raise PermissionError("Only the admin can do this.")
+
+    def admin_grd_invite(self, who: Identity) -> str:
+        """The admin makes a GRD invite link in the app; the GRD picks their area when joining."""
+        self._require_admin(who)
+        return self.create_grd_invite(created_by=who.user_id)
+
+    def grd_overview(self, who: Identity) -> dict:
+        """For the admin screen: GRD accounts with their areas, and the GRD invite links."""
+        self._require_admin(who)
+        teams = {t["id"]: t for t in self.store.teams()}
+        accounts = []
+        for a in self.store.grd_accounts():
+            areas = []
+            for t in a["team_ids"]:
+                if t in teams and teams[t]["area"] not in areas:
+                    areas.append(teams[t]["area"])
+            accounts.append({**a, "areas": areas})
+        now = datetime.now(timezone.utc)
+        invites = []
+        for i in self.store.grd_invites():
+            state = ("used" if i["used_at"] else "turned off" if i["revoked_at"]
+                     else "expired" if i["expires_at"] <= now else "open")
+            invites.append({**i, "state": state})
+        return {"accounts": accounts, "invites": invites}
+
+    def turn_off_grd_invite(self, who: Identity, invite_id: int) -> bool:
+        self._require_admin(who)
+        return self.store.revoke_invite(invite_id, "grd")
+
+    def set_grd_area(self, who: Identity, user_id: str, area: str) -> None:
+        self._require_admin(who)
+        acct = self.store.get_account(user_id)
+        if acct is None or acct["role"] != "grd":
+            raise AuthError("That isn't a GRD account.")
+        if area not in self.areas():
+            raise AuthError("Pick an area.")
+        self.store.set_grd_teams(user_id, self.area_teams(area))
+
+    def remove_grd(self, who: Identity, user_id: str) -> None:
+        """Delete a GRD's account. The admin account can't be removed here."""
+        self._require_admin(who)
+        acct = self.store.get_account(user_id)
+        if acct is None or acct["role"] != "grd":
+            raise AuthError("That isn't a GRD account.")
+        self._delete_account(user_id)

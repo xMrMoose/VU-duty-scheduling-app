@@ -45,13 +45,22 @@ deletes or replaces RAs, availability or published months.
 ## Admin tasks
 
 ```
+python db/admin.py admin EMAIL                # the admin account, or a new set-password link for it
 python db/admin.py demo-accounts              # demo GRD (all demo staffs) and demo RA (Ana, Good Counsel)
-python db/admin.py grd-invite STAFF_ID ...    # single-use invite link for a real GRD, 14 days
+python db/admin.py grd-invite [STAFF_ID ...]  # single-use GRD invite link, 14 days (no ids: the GRD picks the area)
 python db/admin.py demo-fill STAFF_ID off     # stop filling missing availability with made-up data
 ```
 
-Demo account passwords go to `docs/demo_accounts.md` (public on purpose; demo staffs only). GRD invite links go only
-to `data/private/` (gitignored), never to the screen. Before a staff uses real RA
+**The admin account** is made once with `admin EMAIL --name "First Last"`. Its first password is random and never
+shown; the command writes a one-time set-password link (24 hours) to `data/private/admin_link.md`, and the admin opens
+it to choose their password. Run it again for a new link if the admin forgets the password. After that, the admin signs
+in like anyone else and gets an **Admin** tab: make a GRD invite link (single use, 14 days, shown once), turn off unused
+links, see every GRD with their name and area, change a GRD's area, or remove a GRD. A GRD opens the link, picks the
+area they're in charge of, and creates their account with their name, email and password; they run every staff in that
+area. The admin also sees every staff on the GRD tabs.
+
+Demo account passwords go to `docs/demo_accounts.md` (public on purpose; demo staffs only). GRD invite and admin links go
+only to `data/private/` (gitignored), never to the screen. Before a staff uses real RA
 names, turn its demo fill off, and remember the demo GRD can see every staff that still has demo fill on.
 
 ## Tables

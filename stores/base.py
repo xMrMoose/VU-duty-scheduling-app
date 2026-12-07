@@ -194,7 +194,7 @@ class BaseStore:
         raise NotImplementedError
 
     def create_grd_account(self, user_id: str, email: str, team_ids: list[str], invite_id: int | None = None,
-                           role: str = "grd") -> bool:
+                           role: str = "grd", display_name: str | None = None) -> bool:
         """Add a GRD account and its staffs together. With invite_id, the invite is used up in the same step; False
         (and nothing saved) if it was already used, turned off or expired."""
         raise NotImplementedError
@@ -223,6 +223,22 @@ class BaseStore:
 
     def active_staff_invite(self, team_id: str) -> dict | None:
         """The staff's current invite link (not turned off, not expired), or None."""
+        raise NotImplementedError
+
+    def grd_accounts(self) -> list[dict]:
+        """Every GRD and admin account: {user_id, email, role, team_ids, created_at}, oldest first."""
+        raise NotImplementedError
+
+    def grd_invites(self) -> list[dict]:
+        """Every GRD invite link (newest first), with the same fields as find_invite()."""
+        raise NotImplementedError
+
+    def revoke_invite(self, invite_id: int, kind: str) -> bool:
+        """Turn off one unused link of this kind. False if it was already used or turned off."""
+        raise NotImplementedError
+
+    def set_grd_teams(self, user_id: str, team_ids: list[str]) -> None:
+        """Replace the staffs a GRD runs."""
         raise NotImplementedError
 
     # ---- staffs and rosters ------------------------------------------------------------------------------------

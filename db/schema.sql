@@ -114,6 +114,17 @@ create table if not exists accounts (
     role       text not null check (role in ('admin', 'grd', 'ra')),
     created_at timestamptz not null default now()
 );
+-- A GRD's own name, entered when they create their account, so the admin can see who each GRD is. (An RA's name is
+-- the roster name they claim, in ras.) Null for accounts made before this column existed and for the demo accounts.
+alter table accounts add column if not exists display_name text;
+do $$
+begin
+    if not exists (select 1 from pg_constraint where conname = 'accounts_display_name_len'
+                   and conrelid = 'accounts'::regclass) then
+        alter table accounts add constraint accounts_display_name_len
+            check (display_name is null or char_length(display_name) between 1 and 80);
+    end if;
+end $$;
 
 -- The staffs each GRD runs.
 create table if not exists grd_staffs (

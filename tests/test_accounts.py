@@ -107,10 +107,10 @@ def test_grds_reach_only_their_own_staffs(svc):
 
 def test_grd_invite_is_single_use(svc):
     token = svc.create_grd_invite([GC, SHEEHAN])
-    grd = svc.join_grd(token, "new.grd@example.com", PW, PW)
+    grd = svc.join_grd(token, "new.grd@example.com", PW, PW, name="Jordan Lee")
     assert grd.role == "grd" and set(grd.team_ids) == {GC, SHEEHAN}
     with pytest.raises(AuthError):
-        svc.join_grd(token, "second@example.com", PW, PW)
+        svc.join_grd(token, "second@example.com", PW, PW, name="Sam Park")
     assert svc.auth.find_user_id("second@example.com") is None
     with pytest.raises(AuthError):
         svc.join_staff(token, "Ana", "x@example.com", PW, PW)       # a GRD link is not a staff link
@@ -163,3 +163,70 @@ def test_repeated_wrong_passwords_lock_the_email_for_a_while(svc):
             svc.sign_in("grd@example.com", "wrong-password")
     with pytest.raises(AuthError, match="Too many"):
         svc.sign_in("grd@example.com", PW)                           # even the right password waits
+
+
+def test_admin_account_is_set_up_with_a_one_time_link(svc):
+    uid, token = svc.create_admin("Admin@Example.com", name="Pat Admin")
+    admin = svc.identity(uid)
+    assert admin.name == "Pat Admin"
+    assert admin.role == "admin" and admin.is_grd and len(admin.team_ids) == 15     # sees every staff
+    with pytest.raises(AuthError):
+        svc.sign_in("admin@example.com", PW)                    # the first password is random, never shown
+    assert svc.reset_password(token, PW, PW).role == "admin"
+    assert svc.sign_in("admin@example.com", PW).role == "admin"
+    assert svc.read_link(token) is None                          # the link works once
+    uid2, token2 = svc.create_admin("admin@example.com")         # running it again: same account, new link
+    assert uid2 == uid and svc.read_link(token2)["kind"] == "reset"
+    make_grd(svc)
+    with pytest.raises(ValueError):
+        svc.create_admin("grd@example.com")                      # a GRD can't be turned into the admin this way
+
+
+def test_admin_invites_a_grd_who_picks_their_area(svc):
+    uid, _ = svc.create_admin("admin@example.com")
+    admin = svc.identity(uid)
+    token = svc.admin_grd_invite(admin)
+    link = svc.read_link(token)
+    assert link["kind"] == "grd" and link["team_ids"] == []
+    with pytest.raises(AuthError):
+        svc.join_grd(token, "new.grd@example.com", PW, PW, name="Jordan Lee")                  # must pick an area
+    with pytest.raises(AuthError):
+        svc.join_grd(token, "new.grd@example.com", PW, PW, area="Atlantis", name="Jordan Lee")
+    for blank in ("", "   ", "x" * 81):                                                        # must give a name
+        with pytest.raises(AuthError):
+            svc.join_grd(token, "new.grd@example.com", PW, PW, area="East Campus", name=blank)
+    assert svc.auth.find_user_id("new.grd@example.com") is None
+    grd = svc.join_grd(token, "new.grd@example.com", PW, PW, area="East Campus", name="  Jordan   Lee ")
+    assert grd.role == "grd" and set(grd.team_ids) == {"east-good-counsel", "east-sheehan", "east-sullivan"}
+    assert grd.name == "Jordan Lee"
+    with pytest.raises(AuthError):
+        svc.join_grd(token, "other@example.com", PW, PW, area="East Campus", name="Sam Park")  # single use
+
+    ov = svc.grd_overview(admin)
+    row = next(a for a in ov["accounts"] if a["email"] == "new.grd@example.com")
+    assert row["areas"] == ["East Campus"] and row["display_name"] == "Jordan Lee"
+    assert ov["invites"][0]["state"] == "used"
+
+    svc.set_grd_area(admin, grd.user_id, "Main Campus")
+    assert all(svc.store.team(t)["area"] == "Main Campus" for t in svc.identity(grd.user_id).team_ids)
+    svc.remove_grd(admin, grd.user_id)
+    assert svc.identity(grd.user_id) is None
+    with pytest.raises(AuthError):
+        svc.remove_grd(admin, uid)                               # the admin can't remove itself
+
+
+def test_only_the_admin_manages_grds(svc):
+    uid, _ = svc.create_admin("admin@example.com")
+    admin = svc.identity(uid)
+    grd = make_grd(svc)
+    for action in (lambda: svc.admin_grd_invite(grd), lambda: svc.grd_overview(grd),
+                   lambda: svc.set_grd_area(grd, grd.user_id, "Main Campus"),
+                   lambda: svc.remove_grd(grd, grd.user_id)):
+        with pytest.raises(PermissionError):
+            action()
+    token = svc.admin_grd_invite(admin)
+    inv = svc.read_link(token)
+    assert svc.turn_off_grd_invite(admin, inv["id"])
+    assert svc.read_link(token) is None
+    assert not svc.turn_off_grd_invite(admin, inv["id"])          # already off
+    assert svc.grd_overview(admin)["invites"][0]["state"] == "turned off"
