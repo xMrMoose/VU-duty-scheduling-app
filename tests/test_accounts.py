@@ -302,3 +302,32 @@ def test_only_the_admin_sees_or_removes_ra_accounts(svc):
         with pytest.raises(PermissionError):
             svc.admin_remove_ra(w, ana.user_id)
     assert svc.sign_in("ana@example.com", PW).ra_name == "Ana"
+
+
+def test_replacing_an_ra_gives_the_new_ra_a_one_time_link_for_the_spot(svc):
+    grd = make_grd(svc)
+    token = svc.create_staff_invite(grd, DEMO)
+    svc.join_staff(token, "Ana", "ana@example.com", PW, PW)
+    out = svc.replace_ra(grd, DEMO, "Ana", "  Gia ")
+    assert out["name"] == "Gia"
+    with pytest.raises(AuthError):
+        svc.sign_in("ana@example.com", PW)                              # the leaving RA's account is gone
+    roster = svc.store.roster(svc.store.team(DEMO))
+    assert "Gia" in roster and "Ana" not in roster
+    link = svc.read_link(out["token"])
+    assert link["kind"] == "claim" and link["open_names"] == ["Gia"]
+    gia = svc.join_staff(out["token"], "Gia", "gia@example.com", PW, PW)
+    assert (gia.ra_team, gia.ra_name) == (DEMO, "Gia")
+    assert svc.read_link(out["token"]) is None                          # works once
+
+    with pytest.raises(AuthError):
+        svc.replace_ra(grd, DEMO, "Gia", "Ana")                         # a name the staff had before
+    again = svc.replace_ra(grd, DEMO, "Gia", "Gia")                     # same name: only a fresh sign-in
+    with pytest.raises(AuthError):
+        svc.sign_in("gia@example.com", PW)
+    assert "Gia" in svc.store.roster(svc.store.team(DEMO))
+    assert svc.join_staff(again["token"], "Gia", "gia2@example.com", PW, PW).ra_name == "Gia"
+
+    other = make_grd(svc, teams=(SHEEHAN,), email="other@example.com")
+    with pytest.raises(PermissionError):
+        svc.replace_ra(other, DEMO, "Brooke", "Hugo")                   # not their staff

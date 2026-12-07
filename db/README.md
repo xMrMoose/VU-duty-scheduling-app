@@ -76,7 +76,7 @@ to the screen. Before a staff uses real RA names, turn its demo fill off.
 | `submissions` | Who submitted, when, and the source: `ra`, `grd` or `demo` |
 | `schedules` | A published month: roster, coverage and availability as published, uncovered-night diagnosis |
 | `assignments` | The published nights, one row per RA per night |
-| `balances` | Each RA's cumulative weekday and weekend balance after each published month (carry-forward; starts over at 0 each semester) |
+| `balances` | Each RA's cumulative weekday and weekend balance after each published month (carry-forward) |
 | `starting_counts` | Nights each RA worked before a month, entered by the GRD (for a staff that starts mid-year, or a correction); replaces carry-forward for that month |
 | `accounts` | Each sign-in account: Supabase Auth user id, email, role (admin, grd, ra). No passwords |
 | `grd_staffs` | The staffs each GRD runs |

@@ -50,6 +50,14 @@ class Identity:
         return self.role in ("grd", "admin")
 
 
+def _ra_name(name: str) -> str:
+    """A roster name as saved: trimmed, single spaces, 1 to 60 characters."""
+    name = re.sub(r"\s+", " ", (name or "").strip())
+    if not name or len(name) > 60:
+        raise AuthError("Enter a name of 1 to 60 characters.")
+    return name
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -135,12 +143,13 @@ class AccountService:
         now = datetime.now(timezone.utc)
         if inv is None or inv["revoked_at"] is not None or inv["expires_at"] <= now:
             return None
-        if inv["kind"] in ("grd", "reset") and inv["used_at"] is not None:
+        if inv["kind"] in ("grd", "reset", "claim") and inv["used_at"] is not None:
             return None
-        if inv["kind"] == "staff":
+        if inv["kind"] in ("staff", "claim"):
             inv["team"] = self.store.team(inv["team_id"])
             inv["open_names"] = [r["name"] for r in self.store.roster_detail(inv["team_id"])
-                                 if r["active"] and r["user_id"] is None]
+                                 if r["active"] and r["user_id"] is None
+                                 and (inv["kind"] == "staff" or r["name"] == inv.get("ra_name"))]
             inv["open_colors"] = self.open_colors(inv["team_id"])
         return inv
 
@@ -151,9 +160,10 @@ class AccountService:
 
     def join_staff(self, token: str, name: str, email: str, password: str, confirm: str,
                    color: str | None = None) -> Identity:
-        """An RA claims a roster name through the staff's invite link, and picks their calendar colour."""
+        """An RA claims a roster name through the staff's invite link (or a one-time link for their name, made when
+        they took over another RA's spot), and picks their calendar colour."""
         inv = self.read_link(token)
-        if inv is None or inv["kind"] != "staff":
+        if inv is None or inv["kind"] not in ("staff", "claim"):
             raise AuthError("This invite link has expired or was turned off. Ask your GRD for a new one.")
         if name not in inv["open_names"]:
             raise AuthError("That name has already been claimed. If it's yours, tell your GRD.")
@@ -174,6 +184,8 @@ class AccountService:
         if not ok:                                   # someone claimed the name a moment ago
             self.auth.delete_user(user_id)
             raise AuthError("That name was just claimed by someone else. If it's yours, tell your GRD.")
+        if inv["kind"] == "claim":
+            self.store.use_invite(inv["id"])         # a one-time link
         if color is not None:
             # The database refuses a colour another RA saved a moment ago; then this RA keeps a free colour picked
             # for them, which they can't tell apart from a choice anyway.
@@ -246,11 +258,32 @@ class AccountService:
 
     def add_ra(self, who: Identity, team_id: str, name: str) -> str:
         self._require_team(who, team_id)
-        name = re.sub(r"\s+", " ", (name or "").strip())
-        if not name or len(name) > 60:
-            raise AuthError("Enter a name of 1 to 60 characters.")
+        name = _ra_name(name)
         self.store.add_ra(team_id, name)
         return name
+
+    def replace_ra(self, who: Identity, team_id: str, old: str, new: str) -> dict:
+        """A new RA takes over a leaving RA's spot: old's account is deleted and old leaves the roster (their past
+        calendars keep their name), and new joins the roster with old's catch-up balances and year-to-date nights.
+        Entering old's own name again only resets their sign-in. Returns {"name", "token"}: the token of a one-time
+        link (14 days) the new RA joins with, choosing their own email and password."""
+        self._require_team(who, team_id)
+        row = self._roster_row(team_id, old)
+        if not row["active"]:
+            raise AuthError(f"{old} isn't on the roster anymore.")
+        new = _ra_name(new)
+        if new != old and any(r["name"] == new for r in self.store.roster_detail(team_id)):
+            raise AuthError(f"{new} is already a name on this staff, now or earlier. Add a last initial to tell them "
+                            "apart.")
+        if row["user_id"]:
+            self._delete_account(row["user_id"])
+        if new != old:
+            self.store.replace_ra(team_id, old, new)
+        token = new_token()
+        self.store.add_invite("claim", hash_token(token),
+                              datetime.now(timezone.utc) + timedelta(days=STAFF_INVITE_DAYS),
+                              team_id=team_id, ra_name=new, created_by=who.user_id)
+        return {"name": new, "token": token}
 
     def remove_ra(self, who: Identity, team_id: str, name: str) -> None:
         """Take a name off the roster and remove its account, if any."""

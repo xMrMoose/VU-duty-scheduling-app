@@ -216,3 +216,21 @@ begin
 end $$;
 
 alter table starting_counts enable row level security;
+
+-- ---- Replacing an RA ---------------------------------------------------------------------------------------------
+-- An RA who took over a leaving RA's spot on the same staff: they inherit that RA's catch-up balances and year-to-date
+-- nights. The leaving RA's row stays (inactive), so past calendars keep the name of whoever worked each night.
+alter table ras add column if not exists replaces bigint references ras (id);
+
+-- 'claim' links (single use, 14 days) let one new RA join under one roster name, made when a GRD replaces an RA.
+alter table invites add column if not exists ra_name text;
+alter table invites drop constraint if exists invites_kind_check;
+alter table invites add constraint invites_kind_check check (kind in ('staff', 'grd', 'reset', 'claim'));
+do $$
+begin
+    if not exists (select 1 from pg_constraint where conname = 'invites_claim_fields'
+                   and conrelid = 'invites'::regclass) then
+        alter table invites add constraint invites_claim_fields
+            check (kind <> 'claim' or (team_id is not null and ra_name is not null));
+    end if;
+end $$;

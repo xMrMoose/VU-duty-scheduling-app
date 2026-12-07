@@ -274,7 +274,7 @@ class PostgresStore(BaseStore):
 
     # ---- accounts and invites ----------------------------------------------------------------------------------
     _INVITE_COLS = ("id", "kind", "token_hash", "team_id", "team_ids", "user_id", "created_by", "created_at",
-                    "expires_at", "revoked_at", "used_at")
+                    "expires_at", "revoked_at", "used_at", "ra_name")
 
     def _account(self, where: str, value) -> dict | None:
         with self.pool.connection() as conn:
@@ -318,6 +318,29 @@ class PostgresStore(BaseStore):
         with self.pool.connection() as conn:
             conn.execute(self._q("update {s}.ras set active = false, color = null where team_id = %s and name = %s"),
                          (team_id, name))
+
+    def replace_ra(self, team_id, old, new):
+        with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            row = cur.execute(self._q("select id from {s}.ras where team_id = %s and name = %s and active"),
+                              (team_id, old)).fetchone()
+            if row is None:
+                raise ValueError(f"{old} is not on the roster of {team_id}")
+            old_id = row[0]
+            if cur.execute(self._q("select 1 from {s}.ras where team_id = %s and name = %s"), (team_id, new)).fetchone():
+                raise ValueError(f"{new} was already on the roster of {team_id}")
+            new_id = cur.execute(self._q("insert into {s}.ras (team_id, name, replaces) values (%s, %s, %s) "
+                                         "returning id"), (team_id, new, old_id)).fetchone()[0]
+            cur.execute(self._q("update {s}.ras set active = false, color = null where id = %s"), (old_id,))
+            cur.execute(self._q(
+                "insert into {s}.starting_counts (team_id, ym, ra_id, weekday, weekend, sem_weekday, sem_weekend, "
+                "fair_weekday, fair_weekend) select team_id, ym, %s, weekday, weekend, sem_weekday, sem_weekend, "
+                "fair_weekday, fair_weekend from {s}.starting_counts where ra_id = %s"), (new_id, old_id))
+
+    def _load_successions(self, team_id):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q("select r.name, p.name from {s}.ras r join {s}.ras p on p.id = r.replaces "
+                                        "where r.team_id = %s"), (team_id,)).fetchall()
+        return dict(rows)
 
     def ra_color_choices(self, team_id):
         with self.pool.connection() as conn:
@@ -367,14 +390,14 @@ class PostgresStore(BaseStore):
             conn.execute(self._q("delete from {s}.accounts where user_id = %s"), (user_id,))
 
     def add_invite(self, kind, token_hash, expires_at, team_id=None, team_ids=None, user_id=None, created_by=None,
-                   replace=False):
+                   replace=False, ra_name=None):
         with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             if replace:
                 self._revoke(cur, kind, team_id, user_id)
             cur.execute(self._q(
-                "insert into {s}.invites (kind, token_hash, team_id, team_ids, user_id, created_by, expires_at) "
-                "values (%s, %s, %s, %s, %s, %s, %s)"),
-                (kind, token_hash, team_id, team_ids, user_id, created_by, expires_at))
+                "insert into {s}.invites (kind, token_hash, team_id, team_ids, user_id, created_by, expires_at, "
+                "ra_name) values (%s, %s, %s, %s, %s, %s, %s, %s)"),
+                (kind, token_hash, team_id, team_ids, user_id, created_by, expires_at, ra_name))
 
     def _invite_row(self, row) -> dict | None:
         if row is None:

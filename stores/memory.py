@@ -84,6 +84,7 @@ class MemoryStore(BaseStore):
             self._inactive: set[tuple[str, str]] = set()
             self._colors: dict[tuple[str, str], str] = {}     # (team_id, name) -> picked calendar colour
             self._invites: list[dict] = []
+            self._replaces: dict[tuple[str, str], str] = {}   # (team_id, new name) -> the name it took over from
 
     def get_account(self, user_id):
         self._accounts_init()
@@ -128,6 +129,23 @@ class MemoryStore(BaseStore):
         if name in self._rosters.get(team_id, []):
             self._inactive.add((team_id, name))
             self._colors.pop((team_id, name), None)
+
+    def replace_ra(self, team_id, old, new):
+        self._accounts_init()
+        if old not in self._load_roster(team_id):
+            raise ValueError(f"{old} is not on the roster of {team_id}")
+        if new in self._rosters.get(team_id, []):
+            raise ValueError(f"{new} was already on the roster of {team_id}")
+        self._rosters[team_id].append(new)
+        self._replaces[team_id, new] = old
+        self.deactivate_ra(team_id, old)
+        for (t, _), counts in self._starts.items():
+            if t == team_id and old in counts:
+                counts[new] = dict(counts[old])
+
+    def _load_successions(self, team_id):
+        self._accounts_init()
+        return {new: old for (t, new), old in self._replaces.items() if t == team_id}
 
     def ra_color_choices(self, team_id):
         self._accounts_init()
@@ -177,12 +195,13 @@ class MemoryStore(BaseStore):
         return inv["revoked_at"] is None and inv["used_at"] is None and inv["expires_at"] > now
 
     def add_invite(self, kind, token_hash, expires_at, team_id=None, team_ids=None, user_id=None, created_by=None,
-                   replace=False):
+                   replace=False, ra_name=None):
         self._accounts_init()
         if replace:
             self.revoke_invites(kind, team_id=team_id, user_id=user_id)
         self._invites.append({"id": len(self._invites) + 1, "kind": kind, "token_hash": token_hash,
                               "team_id": team_id, "team_ids": list(team_ids) if team_ids is not None else None,
+                              "ra_name": ra_name,
                               "user_id": user_id, "created_by": created_by, "created_at": datetime.now(timezone.utc),
                               "expires_at": expires_at, "revoked_at": None, "used_at": None})
 

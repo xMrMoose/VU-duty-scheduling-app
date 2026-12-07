@@ -343,3 +343,26 @@ What happened in this test is written up in [live_test_2026-12-07.md](live_test_
 
 **74.** (4:17 pm)
 > lets commit and push, also lets save a markdown file somewhere in the shared github repo to record the test run we just ran so that we can discuss it in the future and record our prompts i the prompt log
+
+**75.** (4:20 pm)
+> yes replace them, then commit and push
+
+## December 7: admin control of RA accounts, and replacing an RA
+
+**76.** (4:22 pm)
+> the admin should also be able to view individual RA/Staff accounts as well so that the Admin can delete RA accounts, for example i removed/deleted a GRD account but the GRD never removed the RA account and now I can't remove the RA account as the amdin
+
+**77.** (4:27 pm)
+> commit and push
+
+**78.** (4:28 pm)
+> what is the difference between remove sign in and remove from roster
+
+**79.** (5:47 pm)
+> I accidentally deleted the dmeo GRD account, can we add that back
+
+**80.** (5:49 pm)
+> great, can you clarify again the differenc between the remove from roster and remove sign in for a RA
+
+**81.** (5:53 pm)
+> got it, we are going to change this and other stuff, I got clarify on how new semesters work with new RAs. New RAs will just take over the numbers of the old RA they are replacing, so we are going to be using academic calencadar year to date numbers for all RAs in optimizing to ensure that everyone is close to even within the month and Year to Date numbers, so we are not going to have to add in a new RA enitrely and then manually edit their YTD numebsr to play catch up, they just take over another persons numbers. As a result we should have two different buttons accesible to GRDs and the admin for RAs, one remove from roster completely gets rid fo the RAs account, the other button should be a button that allows the GRD/Admin to essentially reset the login for a person, but reset their duty balance, pressing this button should reuire the GRD to select the name of the person they are taking over and then enter the new RAs name this then proudes the link to send to the new RA and they select their name again and they create a new email and password of their own but still take over the old RAs balances

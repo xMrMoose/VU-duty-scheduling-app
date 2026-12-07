@@ -103,22 +103,13 @@ def demo_marks(team_id: str, ym: str, ra: str, dates: list[date], cov: dict[date
 
 
 START = "start"     # carried_from value when the month started from balances the GRD entered
-# carried_from value for the first month of a semester: catch-up balances start over at 0 for every RA each semester,
-# so an RA who joins in a new semester starts at the same point as everyone else
-NEW_SEMESTER = "semester"
-
-
-def semester_start(ym: str) -> bool:
-    """Whether ym is the first month of its semester (August or January), where balances start over."""
-    return semester_of(ym)[1][0] == ym
 # A starting point holds each RA's weekday and weekend nights so far this year. For a spring month after January it
 # can also hold the part of those nights already worked this semester (the rest is from the fall). Stored only when
 # not zero. In the fall the whole year so far is this semester, so the part isn't needed.
 SEM_KEYS = {"weekday": "sem_weekday", "weekend": "sem_weekend"}
-# An RA's current balance: the nights counted for fairness this semester (balances start over each semester). It is
-# the nights they worked this semester, unless the GRD sets another number (for example the staff average for an RA
-# who joined partway through the semester, so they start even). Stored only when set. The to-date totals always show
-# the nights really worked.
+# An RA's current balance: the nights counted for fairness. It is the nights they worked, unless the GRD sets another
+# number (for example the staff average for an RA new this semester, so they start even). Stored only when set. The
+# to-date totals always show the nights really worked.
 FAIR_KEYS = {"weekday": "fair_weekday", "weekend": "fair_weekend"}
 
 
@@ -136,11 +127,11 @@ def _clean_start(c: dict) -> dict:
     return out
 
 
-def start_balances(counts: dict[str, dict], ym: str) -> dict[tuple[str, str], float]:
-    """Catch-up balances for month ym from the current balances: each RA's nights counted for fairness this semester
-    (current_counts) minus the staff average, per category. With the whole staff present all along, this equals
-    nights worked minus fair share, the same balance carry-forward keeps."""
-    current = current_counts(counts, ym)
+def start_balances(counts: dict[str, dict]) -> dict[tuple[str, str], float]:
+    """Catch-up balances from the current balances: each RA's nights counted for fairness (current_counts) minus the
+    staff average, per category. With the whole staff present all along, this equals nights worked minus fair share,
+    the same balance carry-forward keeps."""
+    current = current_counts(counts)
     out = {}
     for c in CATEGORIES:
         avg = sum(x[c] for x in current.values()) / len(current)
@@ -149,10 +140,9 @@ def start_balances(counts: dict[str, dict], ym: str) -> dict[tuple[str, str], fl
     return out
 
 
-def current_counts(counts: dict[str, dict], ym: str) -> dict[str, dict[str, int]]:
-    """Each RA's current balance for month ym: the nights counted for fairness this semester, the ones the GRD set or
-    else the nights worked this semester. Nights from an earlier semester don't count."""
-    return {r: {c: x.get(FAIR_KEYS[c], start_semester_part(ym, x, c)) for c in CATEGORIES} for r, x in counts.items()}
+def current_counts(counts: dict[str, dict]) -> dict[str, dict[str, int]]:
+    """Each RA's current balance: the nights counted for fairness, the ones the GRD set or else the nights worked."""
+    return {r: {c: x.get(FAIR_KEYS[c], x[c]) for c in CATEGORIES} for r, x in counts.items()}
 
 
 def balances_from_ledger(ras: list[str], ledger: dict) -> dict[tuple[str, str], float]:
@@ -254,6 +244,45 @@ class BaseStore:
     def deactivate_ra(self, team_id: str, name: str) -> None:
         """Take a name off the roster. Its history stays; its account can no longer sign in; its colour is freed."""
         raise NotImplementedError
+
+    def replace_ra(self, team_id: str, old: str, new: str) -> None:
+        """new takes over old's spot: old leaves the roster (its history stays, under its own name), new joins it,
+        remembers whom it replaced, and gets copies of old's starting points. new must not be a name the staff has
+        ever had."""
+        raise NotImplementedError
+
+    def _load_successions(self, team_id: str) -> dict[str, str]:
+        """{new name: old name} for every RA on the staff who took over another RA's spot."""
+        raise NotImplementedError
+
+    def heirs(self, team_id: str) -> dict[str, str]:
+        """{replaced RA: the RA who holds that spot now}, following a chain of replacements to its end."""
+        nxt = {old: new for new, old in self._load_successions(team_id).items()}
+        out = {}
+        for old, new in nxt.items():
+            seen = {old}
+            while new in nxt and new not in seen:
+                seen.add(new)
+                new = nxt[new]
+            out[old] = new
+        return out
+
+    def _inherit(self, team_id: str, balances: dict[tuple[str, str], float]) -> dict[tuple[str, str], float]:
+        """Balances with each RA who took over a spot given the balance of the latest RA before them in that spot
+        who has one (when they have none of their own yet)."""
+        succ = self._load_successions(team_id)
+        if not succ:
+            return balances
+        out = dict(balances)
+        for new in succ:
+            for c in CATEGORIES:
+                cur, seen = new, set()
+                while (cur, c) not in balances and cur in succ and cur not in seen:
+                    seen.add(cur)
+                    cur = succ[cur]
+                if (new, c) not in balances and (cur, c) in balances:
+                    out[new, c] = balances[cur, c]
+        return out
 
     def ra_color_choices(self, team_id: str) -> dict[str, str]:
         """{name: colour} for the RAs on the roster who picked a calendar colour."""
@@ -466,8 +495,10 @@ class BaseStore:
         if prior is None:
             return {r: {c: 0 for c in CATEGORIES} for r in roster}
         out = self.counts_so_far(team, prev)
+        heirs = self.heirs(team["id"])             # a replaced RA's nights count for whoever holds their spot now
         for d, rs in prior[0].items():
             for r in rs:
+                r = heirs.get(r, r)
                 if r in out:
                     out[r][category(d, EXTRA_WEEKEND)] += 1
         return out
@@ -487,6 +518,7 @@ class BaseStore:
                 break
         sem: dict[str, dict[str, int]] = {}
         yr: dict[str, dict[str, int]] = {}
+        heirs = self.heirs(team["id"])
 
         def add(out, r, c, n):
             if n:
@@ -506,6 +538,7 @@ class BaseStore:
             for d, rs in rec["assignments"].items():
                 c = category(d, EXTRA_WEEKEND)
                 for r in rs:
+                    r = heirs.get(r, r)            # a replaced RA's nights count for whoever holds their spot now
                     add(yr, r, c, 1)
                     if m in sem_months:
                         add(sem, r, c, 1)
@@ -513,18 +546,15 @@ class BaseStore:
 
     def _prior(self, team: dict, ym: str):
         """(last month's assignments, starting balances, where the balances came from) for running a month.
-        A starting point the GRD entered wins over carry-forward ("start"); the first month of a semester starts
-        everyone even (NEW_SEMESTER); otherwise last month's published balances (its "YYYY-MM"); otherwise everyone
-        starts even (None). Last month's assignments are kept either way, for the back-to-back rule."""
+        A starting point the GRD entered wins over carry-forward ("start"); otherwise last month's published
+        balances (its "YYYY-MM"); otherwise everyone starts even (None)."""
         prior = self._load_prior(team["id"], prev_ym(ym))
         assignments = prior[0] if prior else {}
         start = self._load_start(team["id"], ym)
         if start:
-            return assignments, start_balances(start, ym), START
-        if semester_start(ym):
-            return assignments, {}, NEW_SEMESTER
+            return assignments, start_balances(start), START
         if prior:
-            return assignments, prior[1], prev_ym(ym)
+            return assignments, self._inherit(team["id"], prior[1]), prev_ym(ym)
         return assignments, {}, None
 
     def month_input(self, team: dict, ym: str) -> tuple[MonthInput, str | None]:
@@ -633,7 +663,8 @@ class BaseStore:
                 break
             prior = self._load_prior(team["id"], prev_ym(n))
             inp = MonthInput(rec["ras"], ym_dates(n), rec["availability"], rec["coverage"],
-                             prior_balance=prior[1] if prior else {}, extra_weekend=EXTRA_WEEKEND)
+                             prior_balance=self._inherit(team["id"], prior[1]) if prior else {},
+                             extra_weekend=EXTRA_WEEKEND)
             self._save_balances(team["id"], n, balances_from_ledger(inp.ras, month_ledger(inp, rec["assignments"])))
             done.append(n)
             n = next_ym(n)

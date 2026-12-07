@@ -29,8 +29,8 @@ from scheduler.explain import build_facts, write_note
 from scheduler.ledger import check_rules
 from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, LockConflict, category
 from stores import CAMPUS, DEMO_STAFF_SIZE, DEMO_TEAM, EXTRA_WEEKEND, MONTHS, make_store, month_label
-from stores.base import (FAIR_KEYS, NEW_SEMESTER, START, academic_year, current_counts, fmt_time, prev_ym,
-                         semester_of, semester_start, start_balances)
+from stores.base import (FAIR_KEYS, START, academic_year, current_counts, fmt_time, prev_ym, semester_of,
+                         start_balances)
 from ui_helpers import CSS, DAY_NAMES, POLISH_CSS, availability_html, calendar_html, ra_colors, tick
 
 STORE = make_store()
@@ -197,7 +197,7 @@ def brand_panel():
         ui.p("RAs mark the nights they can work. The optimizer builds the month, and the GRD reviews, adjusts "
              "and publishes it."),
         ui.tags.ul(ui.tags.li("No back-to-back nights, and at most 3 in a week"),
-                   ui.tags.li("Weekday and weekend nights shared evenly, carried month to month and reset each semester"),
+                   ui.tags.li("Weekday and weekend nights shared evenly, carried month to month"),
                    ui.tags.li("Every rule checked again before a change is published")),
         ui.div(*cells, class_="mini-cal", aria_hidden="true"),
         class_="auth-brand",
@@ -209,7 +209,8 @@ def join_staff_ui(link):
         ui.h4(f"Join {link['team']['name']}"),
         ui.p("Pick your own name, then choose the email and password you'll sign in with. Your GRD can see who "
              "claimed each name.", class_="text-muted small"),
-        ui.input_select("j_name", "Your name", ["", *link["open_names"]], width="100%"),
+        ui.input_select("j_name", "Your name", ["", *link["open_names"]], width="100%",
+                        selected=link["open_names"][0] if link["kind"] == "claim" and link["open_names"] else None),
         ui.input_radio_buttons(
             "j_color", "Your color on the calendar",
             {c: ui.span(ui.span(class_="swatch", style=f"--c:{c}"), name) for c, name in link["open_colors"].items()},
@@ -312,7 +313,7 @@ def grd_ui(w):
                 ui.hr(),
                 ui.input_select("pick_ra", "Manage an RA", {}, width="100%"),
                 ui.div(ui.input_action_button("reset_btn", "Make password reset link", class_="btn-outline-secondary"),
-                       ui.input_action_button("unclaim_btn", "Remove sign-in", class_="btn-outline-danger"),
+                       ui.input_action_button("replace_btn", "Replace RA", class_="btn-outline-primary"),
                        ui.input_action_button("remove_btn", "Remove from roster", class_="btn-outline-danger"),
                        class_="d-flex flex-wrap gap-2"),
                 ui.output_ui("reset_box"),
@@ -357,9 +358,10 @@ def admin_ui():
             ui.output_ui("admin_ras"),
             ui.hr(),
             ui.input_select("admin_pick_ra", "Manage an RA account", {}, width="100%"),
-            ui.div(ui.input_action_button("admin_ra_unclaim_btn", "Remove sign-in", class_="btn-outline-danger"),
+            ui.div(ui.input_action_button("admin_ra_replace_btn", "Replace RA", class_="btn-outline-primary"),
                    ui.input_action_button("admin_ra_remove_btn", "Remove from roster", class_="btn-outline-danger"),
                    class_="d-flex gap-2"),
+            ui.output_ui("admin_claim_box"),
         ),
         col_widths=(6, 6, 12),
     )
@@ -399,7 +401,7 @@ def server(input, output, session):
     ai_note = reactive.value(None)    # latest AI summary
     new_invite = reactive.value(None)  # {"team": id, "url": ...}, shown once after making it
     new_reset = reactive.value(None)   # {"team": id, "name": ..., "url": ...}
-    pending = reactive.value(None)     # ("unclaim" or "remove", team_id, name) waiting for confirmation
+    pending = reactive.value(None)     # (kind, team_id or user_id, name) waiting for the confirm or replace button
     link_done = reactive.value(False)  # True once someone signed in this visit: the address-bar link is spent
     holds = reactive.value({})         # {(team_id, ym): {"locked": frozenset, "blocked": frozenset}} for the next run
     picked = reactive.value(None)      # (ra, date) whose calendar chip was clicked
@@ -478,7 +480,7 @@ def server(input, output, session):
                                               "for a new one, or sign in below.", class_="alert alert-warning py-2")))
         if kind == "reset" and details["kind"] == "reset":
             return auth_page(reset_ui())
-        if kind == "join" and details["kind"] == "staff":
+        if kind == "join" and details["kind"] in ("staff", "claim"):
             return auth_page(join_staff_ui(details))
         if kind == "join" and details["kind"] == "grd":
             return auth_page(join_grd_ui(details))
@@ -816,7 +818,6 @@ def server(input, output, session):
                        class_=f"status-pill {s['status']}")
         carried = s.get("carried_from")
         carry = ("starting from the counts the GRD entered" if carried == START
-                 else "a new semester, so every RA started even" if carried == NEW_SEMESTER
                  else f"fairness carried forward from {month_label(carried)}" if carried
                  else "no carry-forward, since the previous month isn't published")
         unc = sum(s["result"]["uncovered"].values())
@@ -1182,9 +1183,8 @@ def server(input, output, session):
             f"Even share this month: {share['weekday']:.2f} weekday and {share['weekend']:.2f} weekend nights per RA. "
             "To-date totals add this month to the published months before it and any starting point you entered "
             "(Fall runs August to December, Spring January to May, the year August to May). Catch-up balance = "
-            "nights counted for fairness minus fair share, summed across the semester's months: +1.00 means one "
-            "night more than even, so that RA gets fewer next. Balances start over at 0.00 for every RA each "
-            "semester."), class_="text-muted mt-2")]
+            "nights counted for fairness minus fair share, summed across months: +1.00 means one night more than "
+            "even, so that RA gets fewer next."), class_="text-muted mt-2")]
         parts.append(ui.p("Rule check: all rules pass." if not problems
                           else "Rule check problems: " + "; ".join(problems)))
         for issue in s["result"]["diagnosis"]:
@@ -1251,10 +1251,6 @@ def server(input, output, session):
         if has:
             src = (f"{month_label(ym)} starts from the nights you entered below. It replaces carry-forward"
                    + (f" from {month_label(prev)}." if prev_pub else "."))
-        elif semester_start(ym):
-            src = (f"{month_label(ym)} starts a new semester, so every RA starts even at 0.00 and balances carry "
-                   "forward month to month from here. The numbers below are the running totals for the to-date "
-                   "counts; earlier semesters don't change anyone's balance.")
         elif prev_pub:
             src = (f"{month_label(ym)} carries forward from {month_label(prev)}. The numbers below are the running "
                    "totals so far; change any and save to correct them.")
@@ -1285,12 +1281,11 @@ def server(input, output, session):
                           if STORE.published(t, ym) else None)
         return ui.div(
             ui.p(src),
-            ui.p(ui.tags.small("Weekend nights are Friday and Saturday nights (plus any the hall calendar adds). Balances "
-                               "start over each semester: each RA starts the month at their nights this semester "
-                               "minus the staff average, so an RA with more nights than average gets fewer this "
-                               "month. An RA's current balance is the nights counted for fairness this semester: "
-                               "leave it blank to use the nights they worked this semester, or set it, for example to "
-                               "the staff average for an RA who joined partway through so they start even. The "
+            ui.p(ui.tags.small("Weekend nights are Friday and Saturday nights (plus any the hall calendar adds). Each "
+                               "RA starts the month at their nights minus the staff average, so an RA with more "
+                               "nights than average gets fewer this month. An RA's current balance is the nights "
+                               "counted for fairness: leave it blank to use the nights they worked, or set it, for "
+                               "example to the staff average for an RA new this semester so they start even. The "
                                "to-date totals always show the nights really worked."), class_="text-muted"),
             published_note,
             ui.tags.table(ui.tags.thead(*head), ui.tags.tbody(*rows),
@@ -1346,8 +1341,8 @@ def server(input, output, session):
                             for r, x in counts.items())
             if untouched:
                 return carried_preview(t, ym, counts)
-        current = current_counts(counts, ym)
-        bal = start_balances(counts, ym)
+        current = current_counts(counts)
+        bal = start_balances(counts)
 
         def now(r, c):
             mark = ui.span(" set", class_="text-muted") if FAIR_KEYS[c] in counts[r] else None
@@ -1365,7 +1360,7 @@ def server(input, output, session):
         # An RA with no nights and no current balance counts as having worked nothing, which is usually a new RA
         # someone forgot to set: the optimizer would give them extra nights to catch up with the whole staff.
         zero = [r for r, x in counts.items()
-                if not any(current[r].values()) and not any(k in x for k in FAIR_KEYS.values())]
+                if not any(x[c] for c in ("weekday", "weekend")) and not any(k in x for k in FAIR_KEYS.values())]
         others = [x for r, x in current.items() if r not in zero]
         warn = None
         if zero and others and any(avg.values()):
@@ -1375,7 +1370,7 @@ def server(input, output, session):
             warn = ui.div(
                 ui.strong(f"{', '.join(zero)} {'has' if len(zero) == 1 else 'have'} 0 nights and no current "
                           "balance."),
-                " Saved like this, they count as having worked nothing this semester: "
+                " Saved like this, they count as having worked nothing this year: "
                 + "; ".join(f"{r} would start at {b(r, 'weekday')} weekday and {b(r, 'weekend')} weekend"
                             for r in zero)
                 + ", and the optimizer would give them extra nights to catch up. If they're new, set their current "
@@ -1385,8 +1380,7 @@ def server(input, output, session):
         return ui.div(
             warn,
             ui.h6("Balances these numbers give", class_="mt-3"),
-            ui.p(ui.tags.small(f"Staff average this semester: {avg['weekday']:.2f} weekday and {avg['weekend']:.2f} weekend "
-                               "nights. "
+            ui.p(ui.tags.small(f"Staff average: {avg['weekday']:.2f} weekday and {avg['weekend']:.2f} weekend nights. "
                                "Catch-up balance = current balance minus the staff average: +1.00 means one night more "
                                "than average, so that RA gets fewer this month."), class_="text-muted"),
             ui.tags.table(
@@ -1403,11 +1397,8 @@ def server(input, output, session):
         joined since starts even, at 0), or everyone even when last month isn't published."""
         inp, carried = STORE.month_input(t, ym)
         bal = inp.prior_balance
-        new = [r for r in counts if carried and carried != NEW_SEMESTER and (r, "weekday") not in bal]
-        if carried == NEW_SEMESTER:
-            src = (f"Nothing is saved here and {month_label(ym)} starts a new semester, so every RA starts even at "
-                   "0.00. These are the balances the optimizer uses.")
-        elif carried:
+        new = [r for r in counts if carried and (r, "weekday") not in bal]
+        if carried:
             src = (f"Nothing is saved here, so {month_label(ym)} starts from the balances carried forward from "
                    f"{month_label(carried)}. These are the balances the optimizer uses.")
         else:
@@ -1593,16 +1584,20 @@ def server(input, output, session):
         req(name)
         out = {}
         if setup_action(lambda f: out.update(token=ACCOUNTS.create_reset_link(f, tid, name))):
-            new_reset.set({"team": tid, "name": name, "url": app_url(reset=out["token"])})
+            new_reset.set({"team": tid, "title": f"Password reset link for {name}", "url": app_url(reset=out["token"]),
+                           "note": "Send it to them yourself. It works once, for 24 hours, and is shown only now."})
+
+    def claim_link(out):
+        return {"title": f"Join link for {out['name']}", "url": app_url(join=out["token"]),
+                "note": f"Send it to {out['name']} yourself. They pick their name and choose their own email and "
+                        "password. It works once, for 14 days, and is shown only now."}
 
     @render.ui
     def reset_box():
         r = new_reset()
         if not r or r["team"] != setup_team():
             return None
-        return ui.div(ui.p(ui.strong(f"Password reset link for {r['name']}"), class_="small mt-3 mb-0"),
-                      link_field("reset_url", r["url"], "Send it to them yourself. It works once, for 24 hours, and "
-                                                        "is shown only now."))
+        return ui.div(ui.p(ui.strong(r["title"]), class_="small mt-3 mb-0"), link_field("reset_url", r["url"], r["note"]))
 
     def confirm(kind, text, button):
         tid, name = setup_team(), input.pick_ra()
@@ -1613,12 +1608,46 @@ def server(input, output, session):
             ui.input_action_button("confirm_btn", button.format(name=name), class_="btn-danger"),
             class_="d-flex gap-2")))
 
+    def ask_replace(kind, tid, name):
+        pending.set((kind, tid, name))
+        ui.modal_show(ui.modal(
+            ui.p(f"Who is taking over {name}'s spot? {name}'s account is deleted and they leave the roster; past "
+                 f"calendars keep their name. The new RA takes over {name}'s catch-up balances and year-to-date "
+                 "nights, and gets a one-time link to join with their own email and password."),
+            ui.input_text("replace_name", "New RA's name", width="100%"),
+            ui.p(ui.tags.small(f"To give {name} a fresh sign-in instead, enter {name} again."), class_="text-muted"),
+            title=f"Replace {name}", easy_close=True, footer=ui.div(
+                ui.modal_button("Cancel"),
+                ui.input_action_button("replace_confirm_btn", "Replace and make link", class_="btn-primary"),
+                class_="d-flex gap-2")))
+
     @reactive.effect
-    @reactive.event(input.unclaim_btn)
-    def _ask_unclaim():
-        confirm("unclaim", "{name}'s account will be deleted and they won't be able to sign in. The name becomes "
-                           "free again, so they (or whoever it really is) can rejoin through the invite link.",
-                "Remove {name}'s sign-in")
+    @reactive.event(input.replace_btn)
+    def _ask_replace():
+        tid, name = setup_team(), input.pick_ra()
+        req(name)
+        ask_replace("replace", tid, name)
+
+    @reactive.effect
+    @reactive.event(input.replace_confirm_btn)
+    def _replace():
+        p = pending()
+        if not p or p[0] not in ("replace", "admin_replace"):
+            return
+        kind, tid, old = p
+        new = input.replace_name()
+        out = {}
+        act = setup_action if kind == "replace" else admin_action
+        if not act(lambda f: out.update(ACCOUNTS.replace_ra(f, tid, old, new))):
+            return                                  # the message says what to fix; the dialog stays open
+        ui.modal_remove()
+        pending.set(None)
+        ui.notification_show(f"{old}'s sign-in was reset." if out["name"] == old
+                             else f"{out['name']} takes over {old}'s spot and balances.", type="message")
+        if kind == "replace":
+            new_reset.set({"team": tid, **claim_link(out)})
+        else:
+            admin_claim.set(claim_link(out))
 
     @reactive.effect
     @reactive.event(input.remove_btn)
@@ -1639,14 +1668,12 @@ def server(input, output, session):
         if kind == "remove_grd":
             admin_action(lambda f: ACCOUNTS.remove_grd(f, tid), f"{name}'s GRD account removed.")
             return
-        if kind in ("admin_ra_unclaim", "admin_ra_remove"):
-            off = kind == "admin_ra_remove"
-            admin_action(lambda f: ACCOUNTS.admin_remove_ra(f, tid, off_roster=off),
-                         f"{name} removed from the roster." if off else f"{name}'s sign-in removed.")
+        if kind == "admin_ra_remove":
+            if admin_action(lambda f: ACCOUNTS.admin_remove_ra(f, tid, off_roster=True),
+                            f"{name} removed from the roster."):
+                admin_claim.set(None)
             return
-        if kind == "unclaim":
-            setup_action(lambda f: ACCOUNTS.remove_claim(f, tid, name), f"{name}'s sign-in removed.")
-        else:
+        if kind == "remove":
             setup_action(lambda f: ACCOUNTS.remove_ra(f, tid, name), f"{name} removed from the roster.")
         new_reset.set(None)
 
@@ -1654,6 +1681,7 @@ def server(input, output, session):
     admin_link = reactive.value(None)          # the GRD invite link just made, shown once
     admin_pick_last = {"ids": None}            # GRD choices last sent, so the 10-second refresh keeps the selection
     admin_ra_last = {"ids": None}              # the same for RA accounts
+    admin_claim = reactive.value(None)         # the join link just made by replacing an RA, shown once
 
     def admin_action(fn, done_msg=None):
         f = fresh()
@@ -1801,12 +1829,24 @@ def server(input, output, session):
             class_="d-flex gap-2")))
 
     @reactive.effect
-    @reactive.event(input.admin_ra_unclaim_btn)
-    def _admin_ra_unclaim():
-        confirm_admin_ra("admin_ra_unclaim",
-                         "{name}'s account will be deleted and they won't be able to sign in. The name stays on the "
-                         "roster and becomes free again, so they can rejoin through the staff's invite link.",
-                         "Remove {name}'s sign-in")
+    @reactive.event(input.admin_ra_replace_btn)
+    def _admin_ra_replace():
+        uid = input.admin_pick_ra()
+        req(uid)
+        a = next((x for x in admin_ra_overview() if x["user_id"] == uid), None)
+        req(a)
+        if not (a["team_id"] and a["active"]):
+            fail("That account isn't on a roster. Use Remove from roster to delete it.")
+            return
+        ask_replace("admin_replace", a["team_id"], a["name"])
+
+    @render.ui
+    def admin_claim_box():
+        r = admin_claim()
+        if not r:
+            return None
+        return ui.div(ui.p(ui.strong(r["title"]), class_="small mt-3 mb-0"),
+                      link_field("admin_claim_url", r["url"], r["note"]))
 
     @reactive.effect
     @reactive.event(input.admin_ra_remove_btn)
