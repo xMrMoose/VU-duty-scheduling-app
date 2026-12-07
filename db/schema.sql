@@ -135,6 +135,11 @@ create table if not exists grd_staffs (
 
 -- An RA account claims one roster name; removing the account frees the name again.
 create unique index if not exists ras_user_id on ras (user_id) where user_id is not null;
+
+-- The calendar colour an RA picked when they joined (a hex value from the app's palette). Two RAs on one staff can't
+-- have the same one; removing an RA or their account clears it.
+alter table ras add column if not exists color text;
+create unique index if not exists ras_team_color on ras (team_id, color) where color is not null;
 do $$
 begin
     if not exists (select 1 from pg_constraint where conname = 'ras_user_id_fkey'

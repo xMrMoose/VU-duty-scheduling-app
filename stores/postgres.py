@@ -316,8 +316,23 @@ class PostgresStore(BaseStore):
 
     def deactivate_ra(self, team_id, name):
         with self.pool.connection() as conn:
-            conn.execute(self._q("update {s}.ras set active = false where team_id = %s and name = %s"),
+            conn.execute(self._q("update {s}.ras set active = false, color = null where team_id = %s and name = %s"),
                          (team_id, name))
+
+    def ra_color_choices(self, team_id):
+        with self.pool.connection() as conn:
+            rows = conn.execute(self._q("select name, color from {s}.ras where team_id = %s and active "
+                                        "and color is not null"), (team_id,)).fetchall()
+        return dict(rows)
+
+    def set_ra_color(self, team_id, name, color):
+        try:
+            with self.pool.connection() as conn:
+                row = conn.execute(self._q("update {s}.ras set color = %s where team_id = %s and name = %s "
+                                           "and active returning id"), (color, team_id, name)).fetchone()
+        except psycopg.errors.UniqueViolation:          # another RA on the staff has this colour
+            return False
+        return row is not None
 
     def create_ra_account(self, user_id, email, team_id, name):
         try:
@@ -347,7 +362,8 @@ class PostgresStore(BaseStore):
         return True
 
     def delete_account(self, user_id):
-        with self.pool.connection() as conn:
+        with self.pool.connection() as conn, conn.transaction():
+            conn.execute(self._q("update {s}.ras set color = null where user_id = %s"), (user_id,))  # goes with it
             conn.execute(self._q("delete from {s}.accounts where user_id = %s"), (user_id,))
 
     def add_invite(self, kind, token_hash, expires_at, team_id=None, team_ids=None, user_id=None, created_by=None,

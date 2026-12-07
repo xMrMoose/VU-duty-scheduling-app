@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from stores.base import DEMO_TEAM
+from stores.base import DEMO_TEAM, RA_PALETTE
 
 from .auth import AuthError
 
@@ -141,15 +141,26 @@ class AccountService:
             inv["team"] = self.store.team(inv["team_id"])
             inv["open_names"] = [r["name"] for r in self.store.roster_detail(inv["team_id"])
                                  if r["active"] and r["user_id"] is None]
+            inv["open_colors"] = self.open_colors(inv["team_id"])
         return inv
 
-    def join_staff(self, token: str, name: str, email: str, password: str, confirm: str) -> Identity:
-        """An RA claims a roster name through the staff's invite link."""
+    def open_colors(self, team_id: str) -> dict[str, str]:
+        """{hex: name} of the calendar colours nobody on the staff has picked, in palette order."""
+        taken = set(self.store.ra_color_choices(team_id).values())
+        return {c: n for c, n in RA_PALETTE.items() if c not in taken}
+
+    def join_staff(self, token: str, name: str, email: str, password: str, confirm: str,
+                   color: str | None = None) -> Identity:
+        """An RA claims a roster name through the staff's invite link, and picks their calendar colour."""
         inv = self.read_link(token)
         if inv is None or inv["kind"] != "staff":
             raise AuthError("This invite link has expired or was turned off. Ask your GRD for a new one.")
         if name not in inv["open_names"]:
             raise AuthError("That name has already been claimed. If it's yours, tell your GRD.")
+        if color is not None and color not in RA_PALETTE:
+            raise AuthError("Pick one of the colors shown.")
+        if color is not None and color not in inv["open_colors"]:
+            raise AuthError("Someone on your staff just picked that color. Choose another.")
         email = clean_email(email)
         check_password(password, confirm)
         if self.store.account_by_email(email):
@@ -163,6 +174,10 @@ class AccountService:
         if not ok:                                   # someone claimed the name a moment ago
             self.auth.delete_user(user_id)
             raise AuthError("That name was just claimed by someone else. If it's yours, tell your GRD.")
+        if color is not None:
+            # The database refuses a colour another RA saved a moment ago; then this RA keeps a free colour picked
+            # for them, which they can't tell apart from a choice anyway.
+            self.store.set_ra_color(inv["team_id"], name, color)
         return self.identity(user_id)
 
     def areas(self, real_only: bool = False) -> list[str]:

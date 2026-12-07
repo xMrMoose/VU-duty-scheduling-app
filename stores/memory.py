@@ -82,6 +82,7 @@ class MemoryStore(BaseStore):
             self._grd: dict[str, list[str]] = {}               # user_id -> team ids
             self._claims: dict[tuple[str, str], str] = {}      # (team_id, name) -> user_id
             self._inactive: set[tuple[str, str]] = set()
+            self._colors: dict[tuple[str, str], str] = {}     # (team_id, name) -> picked calendar colour
             self._invites: list[dict] = []
 
     def get_account(self, user_id):
@@ -126,6 +127,22 @@ class MemoryStore(BaseStore):
         self._accounts_init()
         if name in self._rosters.get(team_id, []):
             self._inactive.add((team_id, name))
+            self._colors.pop((team_id, name), None)
+
+    def ra_color_choices(self, team_id):
+        self._accounts_init()
+        return {n: c for (t, n), c in self._colors.items() if t == team_id and (t, n) not in self._inactive}
+
+    def set_ra_color(self, team_id, name, color):
+        self._accounts_init()
+        if color is None:
+            self._colors.pop((team_id, name), None)
+            return True
+        if (name not in self._rosters.get(team_id, []) or (team_id, name) in self._inactive
+                or any(c == color and n != name for n, c in self.ra_color_choices(team_id).items())):
+            return False
+        self._colors[team_id, name] = color
+        return True
 
     def create_ra_account(self, user_id, email, team_id, name):
         self._accounts_init()
@@ -151,6 +168,8 @@ class MemoryStore(BaseStore):
         self._accounts_init()
         self._accounts.pop(user_id, None)
         self._grd.pop(user_id, None)
+        for k in [k for k, v in self._claims.items() if v == user_id]:   # the colour goes with the account
+            self._colors.pop(k, None)
         self._claims = {k: v for k, v in self._claims.items() if v != user_id}
         self._invites = [i for i in self._invites if i["user_id"] != user_id]
 

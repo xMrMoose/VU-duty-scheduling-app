@@ -109,6 +109,11 @@ app_ui = ui.page_fluid(
 )
 
 
+def team_colors(team: dict, ras: list[str]) -> dict[str, str]:
+    """Each RA's calendar colour: the one they picked when they joined, else a free one in roster order."""
+    return ra_colors(ras, STORE.ra_color_choices(team["id"]))
+
+
 def field_id(d, prefix):
     return f"{prefix}_{d:%Y%m%d}"
 
@@ -194,6 +199,10 @@ def join_staff_ui(link):
         ui.p("Pick your own name, then choose the email and password you'll sign in with. Your GRD can see who "
              "claimed each name.", class_="text-muted small"),
         ui.input_select("j_name", "Your name", ["", *link["open_names"]], width="100%"),
+        ui.input_radio_buttons(
+            "j_color", "Your color on the calendar",
+            {c: ui.span(ui.span(class_="swatch", style=f"--c:{c}"), name) for c, name in link["open_colors"].items()},
+            inline=True),
         ui.input_text("j_email", "Email", autocomplete="username", width="100%"),
         ui.input_password("j_pw", "Password (at least 8 characters)", width="100%"),
         ui.input_password("j_pw2", "Password again", width="100%"),
@@ -483,7 +492,7 @@ def server(input, output, session):
             auth_error.set("Pick your name.")
             return
         await attempt(lambda: ACCOUNTS.join_staff(lk[1], input.j_name(), input.j_email(), input.j_pw(),
-                                                  input.j_pw2()))
+                                                  input.j_pw2(), color=input.j_color() or None))
 
     @reactive.effect
     @reactive.event(input.g_btn)
@@ -630,7 +639,7 @@ def server(input, output, session):
         target = st["target"]
         head = f"{st['done']} of {st['total']} submitted" + (f", due {target:%a %b %d}" if target
                                                              else ", no target date set")
-        colors = ra_colors([x["ra"] for x in st["rows"]])        # roster order, as on the calendar
+        colors = team_colors(team(), [x["ra"] for x in st["rows"]])      # the same colours as on the calendar
         items = []
         for x in st["rows"]:
             if x["submitted"]:
@@ -805,12 +814,13 @@ def server(input, output, session):
                           ui.p("Press Run optimization to build one from the availability your RAs submitted. "
                                "You can lock or block names and run it again as often as you like.",
                                class_="text-muted mb-0"), class_="empty-cal")
+        colors = team_colors(team(), s["inp"].ras)
         if s["status"] != "draft":
             return ui.HTML(calendar_html(s["inp"], s["result"]["assignments"], s["result"]["uncovered"],
-                                         pickable=True, changed=s.get("changed", ())))
+                                         pickable=True, changed=s.get("changed", ()), colors=colors))
         h = cur_holds()
         return ui.HTML(calendar_html(s["inp"], s["result"]["assignments"], s["result"]["uncovered"],
-                                     locked=h["locked"], blocked=h["blocked"], editable=True))
+                                     locked=h["locked"], blocked=h["blocked"], editable=True, colors=colors))
 
     # ---------------- GRD: lock and block, then re-run ----------------
     NO_HOLDS = {"locked": frozenset(), "blocked": frozenset()}
@@ -1103,7 +1113,7 @@ def server(input, output, session):
         semester, year = semester_of(ym)[0], academic_year(ym)[0]
         before = STORE.nights_to_date(STORE.team(team_id), ym)
         spring = int(ym[5:]) <= 5                  # in the fall the year so far is the semester so far
-        colors = ra_colors(s["inp"].ras)
+        colors = team_colors(team(), s["inp"].ras)
 
         def num(v, first=False):
             return ui.tags.td(v, class_="num gs" if first else "num")
@@ -1225,7 +1235,7 @@ def server(input, output, session):
                    f"was on duty before {month_label(ym)} (for example you start using the app in January), enter "
                    "the nights each RA has worked so far this year"
                    + (", last semester's and this semester's apart." if len(groups) > 1 else "."))
-        colors = ra_colors(roster)
+        colors = team_colors(t, roster)
         rows = [ui.tags.tr(
             ui.tags.td(ui.HTML(tick(colors[r])), r, class_="ra"),
             *(ui.tags.td(ui.input_numeric(sc_id(f"{g}_{c}", r), None, prefill(g, r, c), min=0, max=500, step=1,
@@ -1306,7 +1316,7 @@ def server(input, output, session):
         def catch_up(r, c):
             return ui.tags.td(f"{bal[r, c]:+.2f}".replace("-", "−"), class_="num gs" if c == "weekday" else "num")
 
-        colors = ra_colors(STORE.roster(team()))
+        colors = team_colors(team(), STORE.roster(team()))
         rows = [ui.tags.tr(ui.tags.td(ui.HTML(tick(colors.get(r, "#64748b"))), r, class_="ra"),
                            now(r, "weekday"), now(r, "weekend"), catch_up(r, "weekday"), catch_up(r, "weekend"))
                 for r in counts]
@@ -1413,7 +1423,8 @@ def server(input, output, session):
         rows = [r for r in roster_rows() if r["active"]]
         if not rows:
             return ui.p("No RAs yet. Add their names below.", class_="text-muted")
-        colors = ra_colors(STORE.roster(STORE.team(setup_team())))   # the same colour as on the calendar
+        t_setup = STORE.team(setup_team())
+        colors = team_colors(t_setup, STORE.roster(t_setup))               # the same colour as on the calendar
         body = [ui.tags.tr(ui.tags.td(ui.HTML(tick(colors.get(r["name"], "#64748b"))), r["name"], class_="ra"),
                            ui.tags.td(r["email"] if r["user_id"] else ui.span("not joined yet", class_="text-muted")))
                 for r in rows]
@@ -1730,7 +1741,8 @@ def server(input, output, session):
         if not pub:
             return ui.p("Not published yet. Your GRD publishes the calendar after running the optimizer.",
                         class_="text-muted")
-        return ui.HTML(calendar_html(pub["inp"], pub["result"]["assignments"]))
+        return ui.HTML(calendar_html(pub["inp"], pub["result"]["assignments"],
+                                     colors=team_colors(t, pub["inp"].ras)))
 
 
 app = App(app_ui, server)

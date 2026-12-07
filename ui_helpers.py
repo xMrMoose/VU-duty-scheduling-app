@@ -5,10 +5,11 @@ from datetime import timedelta
 from html import escape
 
 from scheduler.model import MonthInput, week_start
+from stores.base import RA_PALETTE
 
-# One colour per RA, in roster order. Tuned to sit beside Villanova navy and blue, and kept apart from the red used
-# for uncovered nights.
-RA_COLORS = ["#3b6fb6", "#c98a2e", "#3f8f63", "#8b55a6", "#2b8c8c", "#c45a82", "#a8643f", "#64748b"]
+# One colour per RA. Tuned to sit beside Villanova navy and blue, and kept apart from the red used for uncovered
+# nights. An RA can pick theirs when they join; the rest get the free colours in roster order.
+RA_COLORS = list(RA_PALETTE)
 DAY_NAMES = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 
 CSS = """
@@ -243,6 +244,16 @@ POLISH_CSS = """
 .sub-list .state { margin-left:auto; color:var(--muted); text-align:right; }
 .sub-head { font-size:13px; font-weight:600; color:var(--nova); }
 
+/* the colour an RA picks when they join: a grid of swatches with their names */
+.swatch { display:inline-block; width:14px; height:14px; border-radius:3px; background:var(--c); margin-right:8px;
+          vertical-align:-2px; }
+#j_color .shiny-options-group { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px 12px; }
+#j_color .radio-inline { display:flex; align-items:center; gap:8px; margin:0; padding:0; font-size:13px;
+                         color:var(--ink); white-space:nowrap; cursor:pointer; }
+#j_color .radio-inline input { position:static; float:none; flex:none; margin:0; }
+#j_color .radio-inline input:checked { background-color:var(--nova); border-color:var(--nova); }
+#j_color .swatch { margin-right:6px; }
+
 /* busy: the button that started the work spins and names it; the area it fills dims under a soft shimmer */
 .btn.is-busy { position:relative; pointer-events:none; color:transparent !important; --busy-ink:var(--ink); }
 .btn-primary.is-busy { --busy-ink:#fff; }
@@ -324,8 +335,19 @@ def tick(color: str) -> str:
     return f'<span class="tick" style="--c:{color}" aria-hidden="true"></span>'
 
 
-def ra_colors(ras: list[str]) -> dict[str, str]:
-    return {r: RA_COLORS[i % len(RA_COLORS)] for i, r in enumerate(ras)}
+def ra_colors(ras: list[str], chosen: dict[str, str] | None = None) -> dict[str, str]:
+    """{ra: colour}: the colour each RA picked (chosen), and for the rest the colours nobody picked, in roster order.
+    Starts over only if the staff has more RAs than the palette has colours."""
+    chosen = {r: c for r, c in (chosen or {}).items() if r in ras}
+    free = [c for c in RA_COLORS if c not in chosen.values()] or RA_COLORS
+    out, i = {}, 0
+    for r in ras:
+        if r in chosen:
+            out[r] = chosen[r]
+        else:
+            out[r] = free[i % len(free)]
+            i += 1
+    return out
 
 
 def _weeks(inp: MonthInput):
@@ -336,12 +358,12 @@ def _weeks(inp: MonthInput):
 
 
 def calendar_html(inp: MonthInput, assignments: dict, uncovered: dict | None = None, locked=(), blocked=(),
-                  editable: bool = False, pickable: bool = False, changed=()) -> str:
+                  editable: bool = False, pickable: bool = False, changed=(), colors: dict | None = None) -> str:
     """The month as a Sunday-first grid. locked: (ra, date) pairs shown as locked chips; blocked: pairs shown struck
     through. editable: chips carry data-ra/data-date so a click can lock or block them (the app's JS).
     pickable: each open night carries data-date so a click picks it for editing; changed nights are highlighted."""
     changed = set(changed)
-    colors = ra_colors(inp.ras)
+    colors = {**ra_colors(inp.ras), **(colors or {})}
     uncovered = uncovered or {}
     locked, blocked = set(locked), set(blocked)
 

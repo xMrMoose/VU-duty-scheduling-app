@@ -27,6 +27,12 @@ DEMO_STAFF_SIZE = 8   # demo roster size for staffs whose real size isn't provid
 # real staffs like Good Counsel can go live while the demo stays available.
 DEMO_TEAM = next(t["id"] for t in CAMPUS["staff_teams"] if t.get("demo"))
 LOCAL_TZ = ZoneInfo("America/New_York")
+# The calendar colours an RA can pick when they join, {hex: name}. No red: red marks uncovered nights. Two RAs on one
+# staff never share a picked colour; RAs who haven't picked one get the next free colour (ui_helpers.ra_colors).
+RA_PALETTE = {"#3b6fb6": "Blue", "#c98a2e": "Orange", "#3f8f63": "Green", "#8b55a6": "Purple", "#2b8c8c": "Teal",
+              "#c45a82": "Pink", "#a8643f": "Brown", "#64748b": "Slate", "#4aa3df": "Sky", "#b59a1c": "Gold",
+              "#7fa32e": "Lime", "#5a5fc8": "Indigo", "#e07a5f": "Coral", "#7d3c6b": "Plum", "#7a7a3a": "Olive",
+              "#2c4a7a": "Navy"}
 MARKS = (PREFERRED, AVAILABLE, UNAVAILABLE)
 SOURCES = ("ra", "grd", "demo")
 
@@ -236,7 +242,15 @@ class BaseStore:
         raise NotImplementedError
 
     def deactivate_ra(self, team_id: str, name: str) -> None:
-        """Take a name off the roster. Its history stays; its account can no longer sign in."""
+        """Take a name off the roster. Its history stays; its account can no longer sign in; its colour is freed."""
+        raise NotImplementedError
+
+    def ra_color_choices(self, team_id: str) -> dict[str, str]:
+        """{name: colour} for the RAs on the roster who picked a calendar colour."""
+        raise NotImplementedError
+
+    def set_ra_color(self, team_id: str, name: str, color: str | None) -> bool:
+        """Save an RA's calendar colour (None clears it). False if another RA on the staff has it already."""
         raise NotImplementedError
 
     def create_ra_account(self, user_id: str, email: str, team_id: str, name: str) -> bool:

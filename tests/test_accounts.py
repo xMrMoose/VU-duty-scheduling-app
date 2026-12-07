@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from accounts import AccountService, AuthError, FakeAuth  # noqa: E402
 from accounts.service import hash_token  # noqa: E402
+from ui_helpers import ra_colors  # noqa: E402
 from tests.test_store import store  # noqa: E402,F401  (the same store fixture: memory, then Postgres)
 
 DEMO, SHEEHAN = "demo-hall", "east-sheehan"
@@ -44,6 +45,29 @@ def test_ra_joins_with_the_staff_link_and_signs_in(svc):
     assert svc.sign_in("ana@example.com", PW).ra_name == "Ana"
     with pytest.raises(AuthError):
         svc.sign_in("ana@example.com", "wrong-password")
+
+
+def test_ras_pick_a_calendar_color_nobody_else_on_the_staff_has(svc):
+    grd = make_grd(svc)
+    token = svc.create_staff_invite(grd, DEMO)
+    blue, orange = "#3b6fb6", "#c98a2e"
+    assert list(svc.read_link(token)["open_colors"])[:2] == [blue, orange]
+    svc.join_staff(token, "Ana", "ana@example.com", PW, PW, color=blue)
+    assert svc.store.ra_color_choices(DEMO) == {"Ana": blue}
+    assert blue not in svc.read_link(token)["open_colors"]                        # no longer offered
+    with pytest.raises(AuthError):
+        svc.join_staff(token, "Brooke", "brooke@example.com", PW, PW, color=blue)  # taken
+    with pytest.raises(AuthError):
+        svc.join_staff(token, "Brooke", "brooke@example.com", PW, PW, color="#ff0000")  # not in the palette
+    assert not svc.store.set_ra_color(DEMO, "Brooke", blue)                       # the store refuses it too
+    svc.join_staff(token, "Brooke", "brooke@example.com", PW, PW, color=orange)
+    colors = ra_colors(svc.store.roster(svc.store.team(DEMO)), svc.store.ra_color_choices(DEMO))
+    assert colors["Ana"] == blue and colors["Brooke"] == orange
+    assert len(set(colors.values())) == len(colors)                               # nobody shares a colour
+    svc.remove_ra(grd, DEMO, "Ana")                                               # leaving frees the colour
+    assert blue in svc.read_link(token)["open_colors"]
+    svc.remove_claim(grd, DEMO, "Brooke")                                         # so does losing the account
+    assert svc.store.ra_color_choices(DEMO) == {}
 
 
 def test_a_name_can_be_claimed_only_once(svc):
