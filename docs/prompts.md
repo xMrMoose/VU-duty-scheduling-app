@@ -377,3 +377,11 @@ What happened in this test is written up in [live_test_2026-12-07.md](live_test_
 
 **84.** (6:19 pm)
 > commit and push, one thing to clarify does the app allow staffs to start mid year and manually enter balances for RAs without an actualy published calendar of months prior
+
+## December 7: the demo recordings
+
+**85.** (6:33 pm)
+> can you also do a github pull real quick, i believe colin uploaded some ites
+
+**86.** (6:37 pm)
+> no nede to move them right now its ok, commit and change recent changes
