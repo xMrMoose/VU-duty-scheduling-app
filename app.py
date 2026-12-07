@@ -28,7 +28,8 @@ from scheduler.explain import build_facts, write_note
 from scheduler.ledger import check_rules
 from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, LockConflict, category
 from stores import CAMPUS, DEMO_STAFF_SIZE, EXTRA_WEEKEND, MONTHS, make_store, month_label
-from stores.base import START, fmt_time, prev_ym, start_balances
+from stores.base import (FAIR_KEYS, START, academic_year, current_counts, fmt_time, prev_ym, semester_of,
+                         start_balances)
 from ui_helpers import CSS, DAY_NAMES, POLISH_CSS, availability_html, calendar_html, ra_colors, tick
 
 STORE = make_store()
@@ -1092,27 +1093,45 @@ def server(input, output, session):
     def fairness():
         s = shown()
         req(s)
+        changed()                                   # re-read the semester when any month is published or edited
+        team_id, ym = s["key"]
+        semester, year = semester_of(ym)[0], academic_year(ym)[0]
+        before = STORE.nights_to_date(STORE.team(team_id), ym)
+        spring = int(ym[5:]) <= 5                  # in the fall the year so far is the semester so far
         colors = ra_colors(s["inp"].ras)
 
-        def num(v):
-            return ui.tags.td(v, class_="num")
+        def num(v, first=False):
+            return ui.tags.td(v, class_="num gs" if first else "num")
 
         rows = []
         for r in s["inp"].ras:
             row = s["ledger"][r]
+            month = row["count"]
+            so_far = {k: {c: before[k].get(r, {}).get(c, 0) + month[c] for c in ("weekday", "weekend")}
+                      for k in ("semester", "year")}
             rows.append(ui.tags.tr(
                 ui.tags.td(ui.HTML(tick(colors[r])), r, class_="ra"),
-                num(row["count"]["weekday"]), num(row["count"]["weekend"]),
+                num(month["weekday"], True), num(month["weekend"]),
+                num(so_far["semester"]["weekday"], True), num(so_far["semester"]["weekend"]),
+                *((num(so_far["year"]["weekday"], True), num(so_far["year"]["weekend"])) if spring else ()),
                 # a true minus sign, so signed figures line up
-                num(f"{row['balance']['weekday']:+.2f}".replace("-", "−")),
+                num(f"{row['balance']['weekday']:+.2f}".replace("-", "−"), True),
                 num(f"{row['balance']['weekend']:+.2f}".replace("-", "−")),
-                num(f"{row['preferred']} of {row['assigned']}"),
+                num(f"{row['preferred']} of {row['assigned']}", True),
                 ui.tags.td("; ".join(row["flags"]), class_="why"),
             ))
-        head = ui.tags.tr(ui.tags.th("RA"), *(ui.tags.th(h, class_="num") for h in
-                          ("Weekday", "Weekend", "Weekday balance", "Weekend balance", "Preferred granted")),
-                          ui.tags.th("Flags"))
-        return ui.div(ui.tags.table(ui.tags.thead(head), ui.tags.tbody(*rows), class_="table roster"),
+        pair = (ui.tags.th("Weekday", class_="num gs"), ui.tags.th("Weekend", class_="num"))
+        head = [
+            ui.tags.tr(ui.tags.th("RA", rowspan="2"),
+                       ui.tags.th(month_label(ym), colspan="2", class_="num gs"),
+                       ui.tags.th(f"{semester} to date", colspan="2", class_="num gs"),
+                       ui.tags.th(f"{year} to date", colspan="2", class_="num gs") if spring else None,
+                       ui.tags.th("Catch-up balance", colspan="2", class_="num gs"),
+                       ui.tags.th("Preferred granted", rowspan="2", class_="num gs"),
+                       ui.tags.th("Flags", rowspan="2"), class_="grp"),
+            ui.tags.tr(*pair, *pair, *pair, *(pair if spring else ())),
+        ]
+        return ui.div(ui.tags.table(ui.tags.thead(*head), ui.tags.tbody(*rows), class_="table roster fair"),
                       class_="table-responsive")
 
     @render.ui
@@ -1123,7 +1142,10 @@ def server(input, output, session):
         problems = check_rules(s["inp"], s["result"]["assignments"])
         parts = [ui.p(ui.tags.small(
             f"Even share this month: {share['weekday']:.2f} weekday and {share['weekend']:.2f} weekend nights per RA. "
-            "Balance = nights worked minus fair share, summed across months."), class_="text-muted mt-2")]
+            "To-date totals add this month to the published months before it and any starting point you entered "
+            "(Fall runs August to December, Spring January to May, the year August to May). Catch-up balance = "
+            "nights counted for fairness minus fair share, summed across months: +1.00 means one night more than "
+            "even, so that RA gets fewer next."), class_="text-muted mt-2")]
         parts.append(ui.p("Rule check: all rules pass." if not problems
                           else "Rule check problems: " + "; ".join(problems)))
         for issue in s["result"]["diagnosis"]:
@@ -1162,13 +1184,29 @@ def server(input, output, session):
     def sc_id(kind, ra):
         return f"sc_{kind}_{ra.encode().hex()}"        # input ids from the name, so they can't drift from the roster
 
+    def start_groups(ym):
+        """What the GRD enters for a month, in order, as (key, label): for a spring month, the fall ("earlier"); and,
+        except in January and August, the nights earlier in this semester ("this")."""
+        spring = int(ym[5:]) <= 5
+        groups = [("earlier", semester_of(academic_year(ym)[1][0])[0])] if spring else []
+        if not ym.endswith(("-01", "-08")):
+            groups.append(("this", f"{semester_of(ym)[0]} before {month_label(ym).split()[0]}"))
+        return groups
+
     @render.ui
     def start_box():
         changed()
         t, ym = team(), input.month()
         roster = STORE.roster(t)
-        so_far = STORE.counts_so_far(t, ym)
-        has = bool(STORE.start_counts(t, ym))
+        to_date = STORE.nights_to_date(t, ym)
+        groups = start_groups(ym)
+
+        def prefill(g, r, c):
+            sem = to_date["semester"].get(r, {}).get(c, 0)
+            return to_date["year"].get(r, {}).get(c, 0) - sem if g == "earlier" else sem
+
+        saved = STORE.start_counts(t, ym)
+        has = bool(saved)
         prev = prev_ym(ym)
         prev_pub = prev >= MONTHS[0] and STORE.published(t, prev) is not None
         if has:
@@ -1178,16 +1216,27 @@ def server(input, output, session):
             src = (f"{month_label(ym)} carries forward from {month_label(prev)}. The numbers below are the running "
                    "totals so far; change any and save to correct them.")
         else:
-            src = (f"No earlier month is published, so everyone starts {month_label(ym)} even. If your staff was on "
-                   f"duty before {month_label(ym)} (for example you start using the app in January), enter the nights "
-                   "each RA has worked so far this year.")
+            src = (f"{month_label(prev)} isn't published, so everyone starts {month_label(ym)} even. If your staff "
+                   f"was on duty before {month_label(ym)} (for example you start using the app in January), enter "
+                   "the nights each RA has worked so far this year"
+                   + (", last semester's and this semester's apart." if len(groups) > 1 else "."))
+        colors = ra_colors(roster)
         rows = [ui.tags.tr(
-            ui.tags.td(r),
-            ui.tags.td(ui.input_numeric(sc_id("wd", r), None, so_far[r]["weekday"], min=0, max=500, step=1,
-                                        width="90px")),
-            ui.tags.td(ui.input_numeric(sc_id("we", r), None, so_far[r]["weekend"], min=0, max=500, step=1,
-                                        width="90px")),
+            ui.tags.td(ui.HTML(tick(colors[r])), r, class_="ra"),
+            *(ui.tags.td(ui.input_numeric(sc_id(f"{g}_{c}", r), None, prefill(g, r, c), min=0, max=500, step=1,
+                                          width="90px"), class_="gs" if c == "weekday" else None)
+              for g, _ in groups for c in ("weekday", "weekend")),
+            # the current balance, only when it isn't the nights worked; blank means the nights worked
+            *(ui.tags.td(ui.input_numeric(sc_id(f"fair_{c}", r), None, saved.get(r, {}).get(FAIR_KEYS[c]),
+                                          min=0, max=500, step=1, width="90px"),
+                         class_="gs" if c == "weekday" else None)
+              for c in ("weekday", "weekend")),
         ) for r in roster]
+        head = [ui.tags.tr(ui.tags.th("RA", rowspan="2"),
+                           *(ui.tags.th(label, colspan="2", class_="gs") for _, label in groups),
+                           ui.tags.th("Current balance (optional)", colspan="2", class_="gs"), class_="grp"),
+                ui.tags.tr(*(ui.tags.th(c, class_="gs" if c == "Weekday" else None)
+                             for _ in [*groups, None] for c in ("Weekday", "Weekend")))]
         published_note = (ui.div(f"{month_label(ym)} is already published. A change here is used the next time you "
                                  f"run it; publish it again to update it.", class_="alert alert-warning py-2")
                           if STORE.published(t, ym) else None)
@@ -1195,12 +1244,13 @@ def server(input, output, session):
             ui.p(src),
             ui.p(ui.tags.small("Weekend nights are Friday and Saturday nights (plus any the hall calendar adds). Each "
                                "RA starts the month at their nights minus the staff average, so an RA with more "
-                               "nights than average gets fewer this month. For an RA who joined partway through, "
-                               "enter about the staff average so they start even."), class_="text-muted"),
+                               "nights than average gets fewer this month. An RA's current balance is the nights "
+                               "counted for fairness: leave it blank to use the nights they worked, or set it, for "
+                               "example to the staff average for an RA new this semester so they start even. The "
+                               "to-date totals always show the nights really worked."), class_="text-muted"),
             published_note,
-            ui.tags.table(
-                ui.tags.thead(ui.tags.tr(ui.tags.th("RA"), ui.tags.th("Weekday nights"), ui.tags.th("Weekend nights"))),
-                ui.tags.tbody(*rows), class_="table table-sm roster start-table w-auto"),
+            ui.tags.table(ui.tags.thead(*head), ui.tags.tbody(*rows),
+                          class_="table table-sm roster fair start-table w-auto"),
             ui.div(ui.input_action_button("start_save", "Save starting point", class_="btn-primary"),
                    ui.input_action_button("start_clear", "Remove starting point", class_="btn-outline-danger")
                    if has else None,
@@ -1208,15 +1258,29 @@ def server(input, output, session):
         )
 
     def start_inputs():
-        """{ra: {"weekday": n, "weekend": n}} from the form, or a message saying what's wrong."""
+        """{ra: {"weekday": n, "weekend": n, "sem_weekday": n, "sem_weekend": n}} from the form (the year's totals,
+        and in the spring the part from this semester), or a message saying what's wrong."""
+        ym = input.month()
+        groups = [g for g, _ in start_groups(ym)]
         counts = {}
         for r in STORE.roster(team()):
-            row = {}
-            for kind, c in (("wd", "weekday"), ("we", "weekend")):
-                v = input[sc_id(kind, r)]()
-                if v is None or v != int(v) or not 0 <= v <= 500:
-                    return f"{r}: {c} nights must be a whole number from 0 to 500"
-                row[c] = int(v)
+            row = {"weekday": 0, "weekend": 0}
+            for g in groups:
+                for c in ("weekday", "weekend"):
+                    v = input[sc_id(f"{g}_{c}", r)]()
+                    if v is None or v != int(v) or not 0 <= v <= 500:
+                        return f"{r}: {c} nights must be a whole number from 0 to 500"
+                    row[c] += int(v)
+                    if g == "this" and int(ym[5:]) <= 5:
+                        row[f"sem_{c}"] = int(v)
+            if row["weekday"] > 500 or row["weekend"] > 500:
+                return f"{r}: at most 500 nights of each kind in all"
+            for c in ("weekday", "weekend"):
+                v = input[sc_id(f"fair_{c}", r)]()
+                if v is not None:                 # blank: the nights worked
+                    if v != int(v) or not 0 <= v <= 500:
+                        return f"{r}: a {c} current balance must be a whole number from 0 to 500"
+                    row[FAIR_KEYS[c]] = int(v)
             counts[r] = row
         return counts
 
@@ -1227,17 +1291,34 @@ def server(input, output, session):
             return ui.p(counts, class_="text-danger")
         if not counts:
             return None
+        current = current_counts(counts)
         bal = start_balances(counts)
-        rows = [ui.tags.tr(ui.tags.td(r), ui.tags.td(f"{bal[r, 'weekday']:+.2f}"), ui.tags.td(f"{bal[r, 'weekend']:+.2f}"))
+
+        def now(r, c):
+            mark = ui.span(" set", class_="text-muted") if FAIR_KEYS[c] in counts[r] else None
+            return ui.tags.td(current[r][c], mark, class_="num gs" if c == "weekday" else "num")
+
+        def catch_up(r, c):
+            return ui.tags.td(f"{bal[r, c]:+.2f}".replace("-", "−"), class_="num gs" if c == "weekday" else "num")
+
+        colors = ra_colors(STORE.roster(team()))
+        rows = [ui.tags.tr(ui.tags.td(ui.HTML(tick(colors.get(r, "#64748b"))), r, class_="ra"),
+                           now(r, "weekday"), now(r, "weekend"), catch_up(r, "weekday"), catch_up(r, "weekend"))
                 for r in counts]
-        avg = {c: sum(x[c] for x in counts.values()) / len(counts) for c in ("weekday", "weekend")}
+        avg = {c: sum(x[c] for x in current.values()) / len(current) for c in ("weekday", "weekend")}
+        pair = (ui.tags.th("Weekday", class_="num gs"), ui.tags.th("Weekend", class_="num"))
         return ui.div(
-            ui.h6("Starting balances these numbers give", class_="mt-3"),
+            ui.h6("Balances these numbers give", class_="mt-3"),
             ui.p(ui.tags.small(f"Staff average: {avg['weekday']:.2f} weekday and {avg['weekend']:.2f} weekend nights. "
-                               "+1.00 means one night more than average."), class_="text-muted"),
-            ui.tags.table(ui.tags.thead(ui.tags.tr(ui.tags.th("RA"), ui.tags.th("Weekday balance"),
-                                                   ui.tags.th("Weekend balance"))),
-                          ui.tags.tbody(*rows), class_="table table-sm roster w-auto"),
+                               "Catch-up balance = current balance minus the staff average: +1.00 means one night more "
+                               "than average, so that RA gets fewer this month."), class_="text-muted"),
+            ui.tags.table(
+                ui.tags.thead(
+                    ui.tags.tr(ui.tags.th("RA", rowspan="2"),
+                               ui.tags.th("Current balance", colspan="2", class_="num gs"),
+                               ui.tags.th("Catch-up balance", colspan="2", class_="num gs"), class_="grp"),
+                    ui.tags.tr(*pair, *pair)),
+                ui.tags.tbody(*rows), class_="table table-sm roster fair w-auto"),
         )
 
     def _start_changed(msg):

@@ -185,5 +185,29 @@ create table if not exists starting_counts (
     foreign key (ra_id, team_id) references ras (id, team_id)
 );
 create index if not exists starting_counts_team_ym on starting_counts (team_id, ym);
+-- For a spring month after January: the part of weekday/weekend already worked this semester (the rest is from the
+-- fall), so the app can show semester and full-year totals. 0 otherwise; in the fall all of it is this semester's.
+alter table starting_counts add column if not exists sem_weekday int not null default 0;
+alter table starting_counts add column if not exists sem_weekend int not null default 0;
+do $$
+begin
+    if not exists (select 1 from pg_constraint where conname = 'starting_counts_sem_within_total'
+                   and conrelid = 'starting_counts'::regclass) then
+        alter table starting_counts add constraint starting_counts_sem_within_total
+            check (sem_weekday between 0 and weekday and sem_weekend between 0 and weekend);
+    end if;
+end $$;
+-- An RA's current balance as the GRD set it: the nights counted for fairness, when that isn't the nights they worked
+-- (for example an RA new this semester, counted at the staff average so they start even). Null: the nights worked.
+alter table starting_counts add column if not exists fair_weekday int;
+alter table starting_counts add column if not exists fair_weekend int;
+do $$
+begin
+    if not exists (select 1 from pg_constraint where conname = 'starting_counts_fair_range'
+                   and conrelid = 'starting_counts'::regclass) then
+        alter table starting_counts add constraint starting_counts_fair_range
+            check (fair_weekday between 0 and 500 and fair_weekend between 0 and 500);
+    end if;
+end $$;
 
 alter table starting_counts enable row level security;

@@ -42,6 +42,24 @@ def next_ym(ym: str) -> str:
     return f"{y + 1}-01" if m == 12 else f"{y}-{m + 1:02d}"
 
 
+def semester_of(ym: str) -> tuple[str, list[str]]:
+    """The semester a month belongs to, and its months: Fall is August to December, Spring is January to May."""
+    y, m = map(int, ym.split("-"))
+    if 8 <= m <= 12:
+        return f"Fall {y}", [f"{y}-{k:02d}" for k in range(8, 13)]
+    if 1 <= m <= 5:
+        return f"Spring {y}", [f"{y}-{k:02d}" for k in range(1, 6)]
+    return f"Summer {y}", [ym]
+
+
+def academic_year(ym: str) -> tuple[str, list[str]]:
+    """The academic year a month belongs to, like "2026–27", and its months, August to May."""
+    y, m = map(int, ym.split("-"))
+    start = y if m >= 8 else y - 1
+    return (f"{start}–{str(start + 1)[2:]}",
+            [f"{start}-{k:02d}" for k in range(8, 13)] + [f"{start + 1}-{k:02d}" for k in range(1, 6)])
+
+
 def ym_dates(ym: str) -> list[date]:
     y, m = map(int, ym.split("-"))
     return month_dates(y, m)
@@ -76,17 +94,46 @@ def demo_marks(team_id: str, ym: str, ra: str, dates: list[date], cov: dict[date
 
 
 START = "start"     # carried_from value when the month started from balances the GRD entered
+# A starting point holds each RA's weekday and weekend nights so far this year. For a spring month after January it
+# can also hold the part of those nights already worked this semester (the rest is from the fall). Stored only when
+# not zero. In the fall the whole year so far is this semester, so the part isn't needed.
+SEM_KEYS = {"weekday": "sem_weekday", "weekend": "sem_weekend"}
+# An RA's current balance: the nights counted for fairness. It is the nights they worked, unless the GRD sets another
+# number (for example the staff average for an RA new this semester, so they start even). Stored only when set. The
+# to-date totals always show the nights really worked.
+FAIR_KEYS = {"weekday": "fair_weekday", "weekend": "fair_weekend"}
 
 
-def start_balances(counts: dict[str, dict[str, int]]) -> dict[tuple[str, str], float]:
-    """Balances from nights worked so far: each RA's nights minus the staff average, per category. With the whole
-    staff present all along, this equals nights worked minus fair share, the same balance carry-forward keeps."""
+def start_semester_part(ym: str, counts: dict[str, int], c: str) -> int:
+    """How many of a starting point's nights in category c (entered for month ym) fall in ym's semester."""
+    return counts[c] if int(ym[5:]) >= 8 else counts.get(SEM_KEYS[c], 0)
+
+
+def _clean_start(c: dict) -> dict:
+    """One RA's starting point as stored: the nights, the semester part only when not 0, the current balance only
+    when the GRD set one."""
+    out = {k: c[k] for k in CATEGORIES}
+    out.update({k: c[k] for k in SEM_KEYS.values() if c.get(k)})
+    out.update({k: c[k] for k in FAIR_KEYS.values() if c.get(k) is not None})
+    return out
+
+
+def start_balances(counts: dict[str, dict]) -> dict[tuple[str, str], float]:
+    """Catch-up balances from the current balances: each RA's nights counted for fairness (current_counts) minus the
+    staff average, per category. With the whole staff present all along, this equals nights worked minus fair share,
+    the same balance carry-forward keeps."""
+    current = current_counts(counts)
     out = {}
     for c in CATEGORIES:
-        avg = sum(x[c] for x in counts.values()) / len(counts)
-        for r, x in counts.items():
+        avg = sum(x[c] for x in current.values()) / len(current)
+        for r, x in current.items():
             out[r, c] = round(x[c] - avg, 4)
     return out
+
+
+def current_counts(counts: dict[str, dict]) -> dict[str, dict[str, int]]:
+    """Each RA's current balance: the nights counted for fairness, the ones the GRD set or else the nights worked."""
+    return {r: {c: x.get(FAIR_KEYS[c], x[c]) for c in CATEGORIES} for r, x in counts.items()}
 
 
 def balances_from_ledger(ras: list[str], ledger: dict) -> dict[tuple[str, str], float]:
@@ -343,9 +390,15 @@ class BaseStore:
                 raise ValueError(f"not on the {team['name']} roster: {', '.join(unknown)}")
             if not counts:
                 raise ValueError("enter nights for at least one RA")
+            keys = set(CATEGORIES) | set(SEM_KEYS.values()) | set(FAIR_KEYS.values())
             for r, c in counts.items():
-                if set(c) != set(CATEGORIES) or any(type(v) is not int or not 0 <= v <= 500 for v in c.values()):
-                    raise ValueError(f"{r}: weekday and weekend nights must be whole numbers from 0 to 500")
+                given = {k: v for k, v in c.items() if v is not None}
+                if (not set(CATEGORIES) <= set(given) or set(given) - keys
+                        or any(type(v) is not int or not 0 <= v <= 500 for v in given.values())):
+                    raise ValueError(f"{r}: nights and balances must be whole numbers from 0 to 500")
+                if any(c.get(SEM_KEYS[k], 0) > c[k] for k in CATEGORIES):
+                    raise ValueError(f"{r}: nights this semester can't be more than nights this year")
+            counts = {r: _clean_start(c) for r, c in counts.items()}
         self._save_start(team["id"], ym, counts)
 
     def counts_so_far(self, team: dict, ym: str) -> dict[str, dict[str, int]]:
@@ -365,6 +418,45 @@ class BaseStore:
                 if r in out:
                     out[r][category(d, EXTRA_WEEKEND)] += 1
         return out
+
+    def nights_to_date(self, team: dict, ym: str) -> dict[str, dict[str, dict[str, int]]]:
+        """Nights each RA worked before ym: {"semester": {ra: {weekday, weekend}}, "year": {...}}, in ym's semester
+        (Fall: August to December, Spring: January to May) and its academic year (August to May). Counted from the
+        latest starting point the GRD entered this year, at or before ym, plus the published months from then on;
+        without one, from the published months of the year. An RA with no nights is left out (read as 0)."""
+        sem_months = set(semester_of(ym)[1])
+        year = [m for m in academic_year(ym)[1] if m <= ym]
+        start_m, start = None, {}
+        for m in reversed(year):
+            start = self._load_start(team["id"], m)
+            if start:
+                start_m = m
+                break
+        sem: dict[str, dict[str, int]] = {}
+        yr: dict[str, dict[str, int]] = {}
+
+        def add(out, r, c, n):
+            if n:
+                out.setdefault(r, {k: 0 for k in CATEGORIES})[c] += n
+
+        for r, x in start.items():
+            for c in CATEGORIES:
+                add(yr, r, c, x[c])
+                if start_m in sem_months:
+                    add(sem, r, c, start_semester_part(start_m, x, c))
+        for m in year:
+            if m == ym or (start_m and m < start_m):
+                continue
+            rec = self._load_published(team["id"], m)
+            if rec is None:
+                continue
+            for d, rs in rec["assignments"].items():
+                c = category(d, EXTRA_WEEKEND)
+                for r in rs:
+                    add(yr, r, c, 1)
+                    if m in sem_months:
+                        add(sem, r, c, 1)
+        return {"semester": sem, "year": yr}
 
     def _prior(self, team: dict, ym: str):
         """(last month's assignments, starting balances, where the balances came from) for running a month.
