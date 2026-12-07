@@ -17,7 +17,7 @@ from scheduler.model import AVAILABLE, CATEGORIES, PREFERRED, UNAVAILABLE, categ
 from stores import MemoryStore, database_url  # noqa: E402
 from stores.base import EXTRA_WEEKEND, START, academic_year, semester_of, ym_dates  # noqa: E402
 
-GC = "east-good-counsel"
+DEMO = "demo-hall"                 # Demo Hall Staff, the made-up staff the demo accounts use
 DB_URL = database_url()
 BACKENDS = ["memory"] + (["postgres"] if DB_URL else [])
 
@@ -55,15 +55,17 @@ def open_nights(store, team, ym):
 
 def test_staffs_and_demo_roster(store):
     teams = store.teams()
-    assert len(teams) == 15
-    gc = store.team(GC)
+    assert len(teams) == 16                                         # 15 real staffs and the demo staff
+    assert [(t["id"], t["area"], t["name"]) for t in teams if t["area"] == "Demo Campus"] == \
+        [(DEMO, "Demo Campus", "Demo Hall Staff")]
+    gc = store.team(DEMO)
     assert gc["staff_size"] == 6 and gc["weekday_coverage"] == 1 and gc["weekend_coverage"] == 2
     assert store.roster(gc) == ["Ana", "Brooke", "Chris", "Diego", "Emma", "Finn"]
     assert store.roster(gc) == ["Ana", "Brooke", "Chris", "Diego", "Emma", "Finn"]   # not added twice
 
 
 def test_demo_availability_fills_open_nights_once(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     marks = store.marks_for(gc, "2026-11")
     nights = open_nights(store, gc, "2026-11")
     assert set(marks) == {(r, d) for r in store.roster(gc) for d in nights}     # no break nights
@@ -72,7 +74,7 @@ def test_demo_availability_fills_open_nights_once(store):
 
 
 def test_submit_replaces_marks_and_bad_submissions_save_nothing(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     nights = open_nights(store, gc, "2026-12")
     store.marks_for(gc, "2026-12")
     mine = {d: PREFERRED if i % 2 else UNAVAILABLE for i, d in enumerate(nights)}
@@ -91,7 +93,7 @@ def test_submit_replaces_marks_and_bad_submissions_save_nothing(store):
 
 
 def test_demo_data_never_replaces_a_real_submission(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     nights = open_nights(store, gc, "2027-01")
     mine = {d: AVAILABLE for d in nights}
     store.submit(gc, "2027-01", "Brooke", mine)                                  # before any demo fill
@@ -101,7 +103,7 @@ def test_demo_data_never_replaces_a_real_submission(store):
 
 
 def test_publish_round_trip_and_carry_forward(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     sep = store.run(gc, "2026-09")
     store.publish(sep)
     pub = reopen(store).published(gc, "2026-09")
@@ -122,7 +124,7 @@ def test_publish_round_trip_and_carry_forward(store):
 
 
 def test_uncovered_nights_and_diagnosis_survive_saving(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     nights = open_nights(store, gc, "2026-11")
     store.marks_for(gc, "2026-11")
     short = date(2026, 11, 6)                                                     # a Friday: needs 2
@@ -139,7 +141,7 @@ def test_uncovered_nights_and_diagnosis_survive_saving(store):
 
 
 def test_republish_replaces_the_earlier_version(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     store.publish(store.run(gc, "2026-09"))
     nights = open_nights(store, gc, "2026-09")
     for r in store.roster(gc):
@@ -154,7 +156,7 @@ def test_republish_replaces_the_earlier_version(store):
 def test_failed_publish_saves_nothing_and_keeps_the_earlier_version(store):
     if isinstance(store, MemoryStore):
         pytest.skip("transactions are a database feature")
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     first = store.run(gc, "2026-09")
     store.publish(first)
     bad = store.run(gc, "2026-10")
@@ -165,10 +167,10 @@ def test_failed_publish_saves_nothing_and_keeps_the_earlier_version(store):
         "balances": {("Ana", "holiday"): 1.0}, "carried_from": None,             # breaks a check in the last step
     }
     with pytest.raises(Exception):
-        store._save_published(GC, "2026-10", record)
+        store._save_published(DEMO, "2026-10", record)
     assert store.published(gc, "2026-10") is None                                # nothing half-saved
     with pytest.raises(Exception):
-        store._save_published(GC, "2026-09", record)                             # failed republish of September
+        store._save_published(DEMO, "2026-09", record)                             # failed republish of September
     pub = store.published(gc, "2026-09")
     assert pub["result"]["assignments"] == first["result"]["assignments"]        # the earlier version is intact
 
@@ -187,7 +189,7 @@ def test_result_json_round_trip():
 
 
 def test_target_date_and_submission_tracking(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     store.roster(gc)                                     # seed the demo roster
     real = {**gc, "demo_fill": False}                    # act like a real staff: no made-up availability
     ym = "2026-12"
@@ -214,7 +216,7 @@ def test_target_date_and_submission_tracking(store):
 
 
 def test_run_keeps_locks_and_blocks(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     first = store.run(gc, "2026-11")["result"]["assignments"]
     nights = sorted(d for d, rs in first.items() if rs)
     d1, d2 = nights[3], nights[10]
@@ -231,7 +233,7 @@ def test_run_keeps_locks_and_blocks(store):
 def test_starting_point_from_nights_worked(store):
     """A staff that starts using the app in January: the GRD enters nights worked so far, and January starts from
     each RA's nights minus the staff average."""
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     roster = store.roster(gc)                             # Ana Brooke Chris Diego Emma Finn
     assert store.counts_so_far(gc, "2027-01") == {r: {"weekday": 0, "weekend": 0} for r in roster}
     counts = {r: {"weekday": 12 + i % 3, "weekend": 6 + (i == 0)} for i, r in enumerate(roster)}
@@ -275,7 +277,7 @@ def test_starting_point_from_nights_worked(store):
 
 
 def test_starting_point_overrides_carry_forward_and_is_validated(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     roster = store.roster(gc)
     store.publish(store.run(gc, "2026-09"))
     sep = store.published(gc, "2026-09")["ledger"]
@@ -299,7 +301,7 @@ def test_starting_point_overrides_carry_forward_and_is_validated(store):
 
 
 def test_edit_published_month_and_carry_forward(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     for ym in ("2026-09", "2026-10", "2026-11"):
         store.publish(store.run(gc, ym))
     sep = store.published(gc, "2026-09")
@@ -333,7 +335,7 @@ def test_edit_published_month_and_carry_forward(store):
 
 
 def test_edit_warns_but_saves_rule_breaks_and_refuses_bad_input(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     store.publish(store.run(gc, "2026-11"))
     pub = store.published(gc, "2026-11")
     a = pub["result"]["assignments"]
@@ -363,7 +365,7 @@ def test_edit_warns_but_saves_rule_breaks_and_refuses_bad_input(store):
 
 
 def test_republishing_recalculates_later_months(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     for ym in ("2026-09", "2026-10"):
         store.publish(store.run(gc, ym))
     oct_before = store.published(gc, "2026-10")["balances"]
@@ -394,7 +396,7 @@ def plus(*parts):
 
 
 def test_semester_and_year_to_date_from_published_months(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     assert semester_of("2026-11") == ("Fall 2026", ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"])
     assert semester_of("2027-02") == ("Spring 2027", ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05"])
     assert academic_year("2027-02")[0] == "2026–27" and academic_year("2026-09") == academic_year("2027-05")
@@ -412,7 +414,7 @@ def test_semester_and_year_to_date_from_published_months(store):
 
 
 def test_starting_point_split_by_semester(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     roster = store.roster(gc)
     # Starting in January: the GRD enters the fall's nights. Spring starts at 0, the year at the fall.
     fall = {r: {"weekday": 10 + i, "weekend": 6} for i, r in enumerate(roster)}
@@ -439,7 +441,7 @@ def test_starting_point_split_by_semester(store):
 
 
 def test_current_balance_set_for_a_new_ra(store):
-    gc = store.team(GC)
+    gc = store.team(DEMO)
     roster = store.roster(gc)
     new = roster[-1]
     counts = {r: {"weekday": 12, "weekend": 8} for r in roster}

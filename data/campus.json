@@ -68,6 +68,12 @@
         "Thomas Hall",
         "Xavier Hall"
       ]
+    },
+    {
+      "name": "Demo Campus",
+      "buildings": [
+        "Demo Hall"
+      ]
     }
   ],
   "staff_teams": [
@@ -327,6 +333,22 @@
       },
       "weekday_coverage": 2,
       "weekend_coverage": 2
+    },
+    {
+      "id": "demo-hall",
+      "area": "Demo Campus",
+      "name": "Demo Hall Staff",
+      "buildings": [
+        "Demo Hall"
+      ],
+      "staff_size": 6,
+      "ras_by_building": {
+        "Demo Hall": 6
+      },
+      "weekday_coverage": 1,
+      "weekend_coverage": 2,
+      "demo": true,
+      "note": "Made-up area and staff for the public demo GRD and demo RA accounts. Its RAs are made up, it is hidden from GRD sign-up, and nothing real is scheduled here."
     }
   ]
 }

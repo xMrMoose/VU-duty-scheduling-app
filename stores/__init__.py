@@ -8,12 +8,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from .base import (CAMPUS, DEMO_STAFF_SIZE, EXTRA_WEEKEND, HALL_CAL, MONTHS, BaseStore, demo_roster, month_label,
+from .base import (CAMPUS, DEMO_STAFF_SIZE, DEMO_TEAM, EXTRA_WEEKEND, HALL_CAL, MONTHS, BaseStore, demo_roster, month_label,
                    prev_ym)
 from .memory import MemoryStore
 
 APP_DIR = Path(__file__).resolve().parents[1]
-DEMO_TEAM = "east-good-counsel"
 DEMO_PUBLISHED = ("2026-09", "2026-10")   # published at setup, so November shows carry-forward
 
 
@@ -44,5 +43,5 @@ def make_store() -> BaseStore:
     return store
 
 
-__all__ = ["CAMPUS", "DEMO_STAFF_SIZE", "EXTRA_WEEKEND", "HALL_CAL", "MONTHS", "BaseStore", "MemoryStore",
+__all__ = ["CAMPUS", "DEMO_STAFF_SIZE", "DEMO_TEAM", "EXTRA_WEEKEND", "HALL_CAL", "MONTHS", "BaseStore", "MemoryStore",
            "demo_roster", "make_store", "month_label", "prev_ym", "publish_demo_months", "database_url"]

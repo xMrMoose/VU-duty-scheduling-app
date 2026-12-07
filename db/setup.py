@@ -1,4 +1,4 @@
-"""Set up the Supabase database: tables, permissions, the 15 staffs, and the demo months.
+"""Set up the Supabase database: tables, permissions, the staffs (15 real, plus Demo Hall Staff), and the demo months.
 
 Run from the "Duty Scheduling App" folder, with DATABASE_URL in .env (Supabase's Session pooler connection string):
 
@@ -93,7 +93,7 @@ def main() -> None:
         publish_demo_months(store)
     finally:
         store.close()
-    print("Demo months published for Good Counsel Staff (made-up RAs): September and October 2026.")
+    print("Demo months published for Demo Hall Staff (made-up RAs): September and October 2026.")
     print("Rows per table: " + ", ".join(f"{t} {n}" for t, n in counts(url).items()))
 
 

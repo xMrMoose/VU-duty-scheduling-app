@@ -38,15 +38,16 @@ of the three, it runs in local demo mode (data in memory, "Demo GRD" and "Demo R
 python db/setup.py
 ```
 
-It creates the `duty` schema and its tables (`db/schema.sql`), loads the 15 staffs from `data/campus.json`, and
-publishes September and October 2026 for Good Counsel Staff's made-up demo RAs. It is safe to run again: it never
+It creates the `duty` schema and its tables (`db/schema.sql`), loads the staffs from `data/campus.json` (the 15 real
+staffs plus Demo Hall Staff, a made-up staff in the made-up Demo Campus area), and publishes September and October
+2026 for Demo Hall Staff's made-up RAs. It is safe to run again: it never
 deletes or replaces RAs, availability or published months.
 
 ## Admin tasks
 
 ```
 python db/admin.py admin EMAIL                # the admin account, or a new set-password link for it
-python db/admin.py demo-accounts              # demo GRD (all demo staffs) and demo RA (Ana, Good Counsel)
+python db/admin.py demo-accounts              # demo GRD and demo RA (Ana), both on Demo Hall Staff only
 python db/admin.py grd-invite [STAFF_ID ...]  # single-use GRD invite link, 14 days (no ids: the GRD picks their staff)
 python db/admin.py demo-fill STAFF_ID off     # stop filling missing availability with made-up data
 ```
@@ -59,15 +60,16 @@ links, see every GRD with their name and staff, move a GRD to another staff, or 
 picks their area and then the staff they're in charge of, and creates their account with their name, email and
 password; they run that staff. The admin also sees every staff on the GRD tabs.
 
-Demo account passwords go to `docs/demo_accounts.md` (public on purpose; demo staffs only). GRD invite and admin links go
-only to `data/private/` (gitignored), never to the screen. Before a staff uses real RA
-names, turn its demo fill off, and remember the demo GRD can see every staff that still has demo fill on.
+Demo account passwords go to `docs/demo_accounts.md` (public on purpose). The demo GRD and demo RA reach only Demo Hall
+Staff, so real staffs like Good Counsel can go live while the demo stays available. Demo Campus is left out of the
+area list a GRD picks from when signing up. GRD invite and admin links go only to `data/private/` (gitignored), never
+to the screen. Before a staff uses real RA names, turn its demo fill off.
 
 ## Tables
 
 | Table | Holds |
 |---|---|
-| `staffs` | The 15 staffs from `data/campus.json`, plus `demo_fill` (fill missing availability with made-up data) |
+| `staffs` | The staffs from `data/campus.json` (15 real, 1 demo), plus `demo_fill` (fill missing availability with made-up data) |
 | `ras` | Each staff's roster. `user_id` is for Phase 3, when an RA claims a name |
 | `months` | A staff's month and its target submission date |
 | `availability` | Each RA's P / A / U mark for each night |

@@ -2,12 +2,13 @@
 SUPABASE_SECRET_KEY in .env. Day to day, the admin makes GRD invite links on the app's Admin tab instead.
 
     python db/admin.py admin EMAIL [--name NAME]  # make the admin account (or a new set-password link for it)
-    python db/admin.py demo-accounts              # (re)create the demo GRD and demo RA, new passwords
+    python db/admin.py demo-accounts              # (re)create the demo GRD and demo RA (Demo Hall Staff), new passwords
     python db/admin.py grd-invite [STAFF_ID ...]  # single-use GRD invite link (14 days); no ids = GRD picks their staff
     python db/admin.py demo-fill STAFF_ID on|off  # made-up availability for this staff's missing submissions
 
 The demo accounts are meant to be shared (the professor and classmates sign in with them), so they are written to
-docs/demo_accounts.md, which is in the repo. They reach only made-up demo staffs. GRD invite links are for real GRDs,
+docs/demo_accounts.md, which is in the repo. They reach only Demo Hall Staff, a made-up staff in the made-up Demo Campus
+area, so real staffs can go live while the demo stays available. GRD invite links are for real GRDs,
 so they go only to data/private/ (gitignored) and are never printed.
 """
 from __future__ import annotations
@@ -22,7 +23,7 @@ APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
 from accounts import AccountService, SupabaseAuth, supabase_settings  # noqa: E402
-from stores import database_url  # noqa: E402
+from stores import DEMO_TEAM, database_url  # noqa: E402
 from stores.postgres import PostgresStore  # noqa: E402
 
 PRIVATE = APP_DIR / "data" / "private"
@@ -30,7 +31,7 @@ DEMO_FILE = APP_DIR / "docs" / "demo_accounts.md"
 LIVE_URL = "https://jkarst-vu-duty-scheduling-app.share.connect.posit.cloud/"
 DEMO_GRD = "grd.demo@example.com"       # example.com is reserved for examples: no real inbox
 DEMO_RA = "ra.demo@example.com"
-DEMO_TEAM, DEMO_RA_NAME = "east-good-counsel", "Ana"
+DEMO_RA_NAME = "Ana"
 
 
 def connect() -> AccountService:
@@ -40,15 +41,16 @@ def connect() -> AccountService:
     return AccountService(PostgresStore(url), SupabaseAuth(*settings))
 
 
-def write_demo_file(grd_pw: str, ra_pw: str, n_staffs: int) -> None:
+def write_demo_file(grd_pw: str, ra_pw: str, staff: str, area: str) -> None:
     DEMO_FILE.write_text(
         f"# Demo accounts\n\nMade {datetime.now():%Y-%m-%d}. Sign in at {LIVE_URL}\n\n"
-        "These accounts are public on purpose, so anyone grading or trying the app can sign in. They reach only staffs "
-        "with made-up RAs. Anyone using them can change the demo data; `python db/admin.py demo-accounts` resets both "
-        "accounts with new passwords (then commit this file).\n\n"
+        f"These accounts are public on purpose, so anyone grading or trying the app can sign in. They reach only {staff} "
+        f"in the {area} area, which is made up, with made-up RAs. Real staffs never appear in them. Anyone using them "
+        "can change the demo data; `python db/admin.py demo-accounts` resets both accounts with new passwords (then "
+        "commit this file).\n\n"
         "| Role | Email | Password | Sees |\n|---|---|---|---|\n"
-        f"| GRD | {DEMO_GRD} | {grd_pw} | All {n_staffs} demo staffs (made-up RAs) |\n"
-        f"| RA | {DEMO_RA} | {ra_pw} | {DEMO_RA_NAME}, Good Counsel Staff (made-up) |\n\n"
+        f"| GRD | {DEMO_GRD} | {grd_pw} | {staff}, {area} (made-up RAs) |\n"
+        f"| RA | {DEMO_RA} | {ra_pw} | {DEMO_RA_NAME}, {staff} (made-up) |\n\n"
         "The GRD can run the optimizer, publish, write the AI summary, and use Team setup (roster, invite link, reset "
         "links). The RA marks availability and sees the published calendar.\n",
         encoding="utf-8")
@@ -67,10 +69,12 @@ def remove_if_present(svc: AccountService, email: str) -> None:
 
 
 def demo_accounts(svc: AccountService) -> None:
-    demo_staffs = [t["id"] for t in svc.store.teams() if t.get("demo_fill")]
-    if DEMO_TEAM not in demo_staffs:
+    team = next((t for t in svc.store.teams() if t["id"] == DEMO_TEAM), None)
+    if team is None:
+        sys.exit(f"{DEMO_TEAM} isn't in the database yet. Run python db/setup.py first.")
+    if not team.get("demo_fill"):
         sys.exit(f"{DEMO_TEAM} no longer uses demo data, so the demo RA can't be made there.")
-    svc.store.roster(svc.store.team(DEMO_TEAM))                   # make sure the demo roster exists
+    svc.store.roster(team)                                         # make sure the demo roster exists
     for email in (DEMO_GRD, DEMO_RA):
         remove_if_present(svc, email)
     claimed = next(r for r in svc.store.roster_detail(DEMO_TEAM) if r["name"] == DEMO_RA_NAME)
@@ -80,7 +84,7 @@ def demo_accounts(svc: AccountService) -> None:
 
     grd_pw, ra_pw = new_password(), new_password()
     gid = svc.auth.create_user(DEMO_GRD, grd_pw)
-    if not svc.store.create_grd_account(gid, DEMO_GRD, demo_staffs, display_name="Demo GRD"):
+    if not svc.store.create_grd_account(gid, DEMO_GRD, [DEMO_TEAM], display_name="Demo GRD"):
         svc.auth.delete_user(gid)
         sys.exit("Couldn't save the demo GRD account.")
     rid = svc.auth.create_user(DEMO_RA, ra_pw)
@@ -88,7 +92,7 @@ def demo_accounts(svc: AccountService) -> None:
         svc.auth.delete_user(rid)
         sys.exit("Couldn't save the demo RA account.")
 
-    write_demo_file(grd_pw, ra_pw, len(demo_staffs))
+    write_demo_file(grd_pw, ra_pw, team["name"], team["area"])
     out = DEMO_FILE
     print(f"Demo GRD and demo RA created. Emails and passwords are in {out.relative_to(APP_DIR)}")
 

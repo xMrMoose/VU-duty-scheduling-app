@@ -27,7 +27,7 @@ from scheduler.catalog import missing_setup
 from scheduler.explain import build_facts, write_note
 from scheduler.ledger import check_rules
 from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, LockConflict, category
-from stores import CAMPUS, DEMO_STAFF_SIZE, EXTRA_WEEKEND, MONTHS, make_store, month_label
+from stores import CAMPUS, DEMO_STAFF_SIZE, DEMO_TEAM, EXTRA_WEEKEND, MONTHS, make_store, month_label
 from stores.base import (FAIR_KEYS, START, academic_year, current_counts, fmt_time, prev_ym, semester_of,
                          start_balances)
 from ui_helpers import CSS, DAY_NAMES, POLISH_CSS, availability_html, calendar_html, ra_colors, tick
@@ -42,7 +42,6 @@ AREA_ORDER = [a["name"] for a in CAMPUS["areas"]]
 READY_TEAMS = [t for t in STORE.teams() if not missing_setup(t)]
 MONTH_CHOICES = {ym: month_label(ym) for ym in MONTHS}
 MARK_CHOICES = {PREFERRED: "Preferred", AVAILABLE: "Available", UNAVAILABLE: "Unavailable"}
-DEMO_TEAM = "east-good-counsel"
 REFRESH_SECONDS = 10    # GRD views re-read rosters, links and submissions, to show what RAs did in their own sessions
 
 LOCAL_USERS: dict[str, str] = {}
@@ -215,7 +214,7 @@ def join_grd_ui(link):
     else:
         scope = [ui.p("Choose your area, then the staff you're in charge of for duty scheduling. This link works "
                       "once.", class_="text-muted small"),
-                 ui.input_select("g_area", "Your area", {"": "Pick your area", **{a: a for a in ACCOUNTS.areas()}},
+                 ui.input_select("g_area", "Your area", {"": "Pick your area", **{a: a for a in ACCOUNTS.areas(real_only=True)}},
                                  width="100%"),
                  ui.input_select("g_staff", "Your staff", {"": "Pick your area first"}, width="100%")]
     return ui.card(ui.card_body(

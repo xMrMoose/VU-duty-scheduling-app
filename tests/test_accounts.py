@@ -16,18 +16,18 @@ from accounts import AccountService, AuthError, FakeAuth  # noqa: E402
 from accounts.service import hash_token  # noqa: E402
 from tests.test_store import store  # noqa: E402,F401  (the same store fixture: memory, then Postgres)
 
-GC, SHEEHAN = "east-good-counsel", "east-sheehan"
+DEMO, SHEEHAN = "demo-hall", "east-sheehan"
 PW = "correct-horse-1"
 
 
 @pytest.fixture
 def svc(store):  # noqa: F811
     s = AccountService(store, FakeAuth())
-    store.roster(store.team(GC))                                   # demo roster: Ana ... Finn
+    store.roster(store.team(DEMO))                                   # demo roster: Ana ... Finn
     return s
 
 
-def make_grd(svc, teams=(GC,), email="grd@example.com"):
+def make_grd(svc, teams=(DEMO,), email="grd@example.com"):
     uid = svc.auth.create_user(email, PW)
     assert svc.store.create_grd_account(uid, email, list(teams))
     return svc.identity(uid)
@@ -35,11 +35,11 @@ def make_grd(svc, teams=(GC,), email="grd@example.com"):
 
 def test_ra_joins_with_the_staff_link_and_signs_in(svc):
     grd = make_grd(svc)
-    token = svc.create_staff_invite(grd, GC)
+    token = svc.create_staff_invite(grd, DEMO)
     link = svc.read_link(token)
     assert link["kind"] == "staff" and "Ana" in link["open_names"]
     ana = svc.join_staff(token, "Ana", " Ana@Example.com ", PW, PW)
-    assert (ana.role, ana.ra_team, ana.ra_name, ana.email) == ("ra", GC, "Ana", "ana@example.com")
+    assert (ana.role, ana.ra_team, ana.ra_name, ana.email) == ("ra", DEMO, "Ana", "ana@example.com")
     assert "Ana" not in svc.read_link(token)["open_names"]
     assert svc.sign_in("ana@example.com", PW).ra_name == "Ana"
     with pytest.raises(AuthError):
@@ -48,7 +48,7 @@ def test_ra_joins_with_the_staff_link_and_signs_in(svc):
 
 def test_a_name_can_be_claimed_only_once(svc):
     grd = make_grd(svc)
-    token = svc.create_staff_invite(grd, GC)
+    token = svc.create_staff_invite(grd, DEMO)
     svc.join_staff(token, "Ana", "ana@example.com", PW, PW)
     with pytest.raises(AuthError):
         svc.join_staff(token, "Ana", "someone@example.com", PW, PW)
@@ -60,14 +60,14 @@ def test_a_name_can_be_claimed_only_once(svc):
 def test_store_refuses_a_second_claim_even_if_the_check_is_skipped(svc):
     """The database step itself is the guard, for two people pressing Join at the same moment."""
     uid1, uid2 = svc.auth.create_user("a@example.com", PW), svc.auth.create_user("b@example.com", PW)
-    assert svc.store.create_ra_account(uid1, "a@example.com", GC, "Ana")
-    assert not svc.store.create_ra_account(uid2, "b@example.com", GC, "Ana")
+    assert svc.store.create_ra_account(uid1, "a@example.com", DEMO, "Ana")
+    assert not svc.store.create_ra_account(uid2, "b@example.com", DEMO, "Ana")
     assert svc.store.get_account(uid2) is None                       # nothing half-saved
 
 
 def test_bad_join_input_is_rejected(svc):
     grd = make_grd(svc)
-    token = svc.create_staff_invite(grd, GC)
+    token = svc.create_staff_invite(grd, DEMO)
     for args in [("Ana", "not-an-email", PW, PW), ("Ana", "a@example.com", "short", "short"),
                  ("Ana", "a@example.com", PW, PW + "x"), ("Zed", "a@example.com", PW, PW)]:
         with pytest.raises(AuthError):
@@ -77,11 +77,11 @@ def test_bad_join_input_is_rejected(svc):
 
 def test_replacing_or_turning_off_the_link_stops_the_old_one(svc):
     grd = make_grd(svc)
-    old = svc.create_staff_invite(grd, GC)
-    new = svc.create_staff_invite(grd, GC)
+    old = svc.create_staff_invite(grd, DEMO)
+    new = svc.create_staff_invite(grd, DEMO)
     assert svc.read_link(old) is None and svc.read_link(new) is not None
-    assert svc.turn_off_staff_invite(grd, GC) == 1
-    assert svc.read_link(new) is None and svc.staff_invite(grd, GC) is None
+    assert svc.turn_off_staff_invite(grd, DEMO) == 1
+    assert svc.read_link(new) is None and svc.staff_invite(grd, DEMO) is None
     with pytest.raises(AuthError):
         svc.join_staff(new, "Ana", "ana@example.com", PW, PW)
     assert svc.read_link("made-up-token") is None
@@ -89,26 +89,26 @@ def test_replacing_or_turning_off_the_link_stops_the_old_one(svc):
 
 def test_expired_links_do_not_work(svc):
     token = "expired-token-for-test"
-    svc.store.add_invite("staff", hash_token(token), datetime.now(timezone.utc) - timedelta(seconds=1), team_id=GC)
+    svc.store.add_invite("staff", hash_token(token), datetime.now(timezone.utc) - timedelta(seconds=1), team_id=DEMO)
     assert svc.read_link(token) is None
 
 
 def test_grds_reach_only_their_own_staffs(svc):
-    grd = make_grd(svc, teams=(GC,))
+    grd = make_grd(svc, teams=(DEMO,))
     with pytest.raises(PermissionError):
         svc.create_staff_invite(grd, SHEEHAN)
     with pytest.raises(PermissionError):
         svc.roster_detail(grd, SHEEHAN)
-    token = svc.create_staff_invite(grd, GC)
+    token = svc.create_staff_invite(grd, DEMO)
     ana = svc.join_staff(token, "Ana", "ana@example.com", PW, PW)
     with pytest.raises(PermissionError):
-        svc.roster_detail(ana, GC)                                   # an RA is not a GRD
+        svc.roster_detail(ana, DEMO)                                   # an RA is not a GRD
 
 
 def test_grd_invite_is_single_use(svc):
-    token = svc.create_grd_invite([GC, SHEEHAN])
+    token = svc.create_grd_invite([DEMO, SHEEHAN])
     grd = svc.join_grd(token, "new.grd@example.com", PW, PW, name="Jordan Lee")
-    assert grd.role == "grd" and set(grd.team_ids) == {GC, SHEEHAN}
+    assert grd.role == "grd" and set(grd.team_ids) == {DEMO, SHEEHAN}
     with pytest.raises(AuthError):
         svc.join_grd(token, "second@example.com", PW, PW, name="Sam Park")
     assert svc.auth.find_user_id("second@example.com") is None
@@ -118,8 +118,8 @@ def test_grd_invite_is_single_use(svc):
 
 def test_reset_link_sets_a_new_password_once(svc):
     grd = make_grd(svc)
-    svc.join_staff(svc.create_staff_invite(grd, GC), "Ana", "ana@example.com", PW, PW)
-    token = svc.create_reset_link(grd, GC, "Ana")
+    svc.join_staff(svc.create_staff_invite(grd, DEMO), "Ana", "ana@example.com", PW, PW)
+    token = svc.create_reset_link(grd, DEMO, "Ana")
     assert svc.reset_password(token, "brand-new-pass", "brand-new-pass").ra_name == "Ana"
     assert svc.sign_in("ana@example.com", "brand-new-pass").ra_name == "Ana"
     with pytest.raises(AuthError):
@@ -127,14 +127,14 @@ def test_reset_link_sets_a_new_password_once(svc):
     with pytest.raises(AuthError):
         svc.reset_password(token, "another-pass-1", "another-pass-1")   # used up
     with pytest.raises(AuthError):
-        svc.create_reset_link(grd, GC, "Brooke")                     # no account yet
+        svc.create_reset_link(grd, DEMO, "Brooke")                     # no account yet
 
 
 def test_removing_a_claim_frees_the_name_and_ends_sign_in(svc):
     grd = make_grd(svc)
-    token = svc.create_staff_invite(grd, GC)
+    token = svc.create_staff_invite(grd, DEMO)
     svc.join_staff(token, "Ana", "ana@example.com", PW, PW)
-    svc.remove_claim(grd, GC, "Ana")
+    svc.remove_claim(grd, DEMO, "Ana")
     with pytest.raises(AuthError):
         svc.sign_in("ana@example.com", PW)
     assert "Ana" in svc.read_link(token)["open_names"]
@@ -143,17 +143,17 @@ def test_removing_a_claim_frees_the_name_and_ends_sign_in(svc):
 
 def test_removing_an_ra_from_the_roster(svc):
     grd = make_grd(svc)
-    token = svc.create_staff_invite(grd, GC)
+    token = svc.create_staff_invite(grd, DEMO)
     svc.join_staff(token, "Brooke", "brooke@example.com", PW, PW)
-    svc.remove_ra(grd, GC, "Brooke")
-    assert "Brooke" not in svc.store.roster(svc.store.team(GC))
+    svc.remove_ra(grd, DEMO, "Brooke")
+    assert "Brooke" not in svc.store.roster(svc.store.team(DEMO))
     assert "Brooke" not in svc.read_link(token)["open_names"]
     with pytest.raises(AuthError):
         svc.sign_in("brooke@example.com", PW)
-    assert svc.add_ra(grd, GC, "  Brooke ") == "Brooke"               # brought back, unclaimed
+    assert svc.add_ra(grd, DEMO, "  Brooke ") == "Brooke"               # brought back, unclaimed
     assert "Brooke" in svc.read_link(token)["open_names"]
-    svc.add_ra(grd, GC, "Gia")
-    assert svc.store.roster(svc.store.team(GC))[-1] == "Gia"
+    svc.add_ra(grd, DEMO, "Gia")
+    assert svc.store.roster(svc.store.team(DEMO))[-1] == "Gia"
 
 
 def test_repeated_wrong_passwords_lock_the_email_for_a_while(svc):
@@ -169,7 +169,7 @@ def test_admin_account_is_set_up_with_a_one_time_link(svc):
     uid, token = svc.create_admin("Admin@Example.com", name="Pat Admin")
     admin = svc.identity(uid)
     assert admin.name == "Pat Admin"
-    assert admin.role == "admin" and admin.is_grd and len(admin.team_ids) == 15     # sees every staff
+    assert admin.role == "admin" and admin.is_grd and len(admin.team_ids) == 16     # sees every staff
     with pytest.raises(AuthError):
         svc.sign_in("admin@example.com", PW)                    # the first password is random, never shown
     assert svc.reset_password(token, PW, PW).role == "admin"
@@ -208,6 +208,10 @@ def test_admin_invites_a_grd_who_picks_their_staff(svc):
     assert svc.area_staffs("East Campus") == {"east-good-counsel": "Good Counsel Staff", "east-sheehan": "Sheehan Staff",
                                                "east-sullivan": "Sullivan Staff"}
     assert ov["invites"][0]["state"] == "used"
+    assert "Demo Campus" in svc.areas() and "Demo Campus" not in svc.areas(real_only=True)  # not offered at sign-up
+    token = svc.admin_grd_invite(admin)
+    with pytest.raises(AuthError):
+        svc.join_grd(token, "other@example.com", PW, PW, staff=DEMO, name="Sam Park")   # the demo staff can't be picked
 
     svc.set_grd_staff(admin, grd.user_id, "main-st-marys")
     assert svc.identity(grd.user_id).team_ids == ("main-st-marys",)

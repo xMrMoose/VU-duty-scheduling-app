@@ -23,6 +23,9 @@ MONTHS = ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "202
 NAME_POOL = ["Ana", "Brooke", "Chris", "Diego", "Emma", "Finn", "Gia", "Hugo", "Iris", "Jay", "Kai", "Lena",
              "Milo", "Nora", "Owen", "Pia"]
 DEMO_STAFF_SIZE = 8   # demo roster size for staffs whose real size isn't provided yet
+# The made-up staff (Demo Hall Staff, in the Demo Campus area) that the public demo GRD and demo RA accounts use, so
+# real staffs like Good Counsel can go live while the demo stays available.
+DEMO_TEAM = next(t["id"] for t in CAMPUS["staff_teams"] if t.get("demo"))
 LOCAL_TZ = ZoneInfo("America/New_York")
 MARKS = (PREFERRED, AVAILABLE, UNAVAILABLE)
 SOURCES = ("ra", "grd", "demo")
@@ -72,7 +75,7 @@ def fmt_time(dt: datetime) -> str:
 
 def demo_roster(team: dict) -> list[str]:
     size = team.get("staff_size") or DEMO_STAFF_SIZE
-    if team["id"] == "east-good-counsel":
+    if team["id"] == DEMO_TEAM:
         return NAME_POOL[:size]
     return sorted(random.Random(team["id"]).sample(NAME_POOL, size))
 
@@ -86,7 +89,7 @@ def demo_marks(team_id: str, ym: str, ra: str, dates: list[date], cov: dict[date
             continue                          # break nights are not part of the form
         u = rng.random()
         marks[d] = PREFERRED if u < 0.25 else UNAVAILABLE if u >= 0.85 else AVAILABLE
-    if team_id == "east-good-counsel" and ym == "2026-10" and ra == "Diego":
+    if team_id == DEMO_TEAM and ym == "2026-10" and ra == "Diego":
         for d in marks:                       # demo story: Diego away every October weekend
             if category(d, EXTRA_WEEKEND) == "weekend":
                 marks[d] = UNAVAILABLE

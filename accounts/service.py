@@ -22,6 +22,8 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from stores.base import DEMO_TEAM
+
 from .auth import AuthError
 
 STAFF_INVITE_DAYS = 14
@@ -163,10 +165,12 @@ class AccountService:
             raise AuthError("That name was just claimed by someone else. If it's yours, tell your GRD.")
         return self.identity(user_id)
 
-    def areas(self) -> list[str]:
-        """Area names that have at least one staff, in campus order."""
+    def areas(self, real_only: bool = False) -> list[str]:
+        """Area names that have at least one staff, in campus order. real_only leaves out the made-up demo area."""
         seen = []
         for t in self.store.teams():
+            if real_only and t["id"] == DEMO_TEAM:
+                continue
             if t["area"] not in seen:
                 seen.append(t["area"])
         return seen
@@ -185,7 +189,7 @@ class AccountService:
         name = clean_name(name)
         team_ids = list(inv["team_ids"] or [])
         if not team_ids:
-            if staff not in {t["id"] for t in self.store.teams()}:
+            if staff == DEMO_TEAM or staff not in {t["id"] for t in self.store.teams()}:
                 raise AuthError("Pick your area, then the staff you're in charge of.")
             team_ids = [staff]
         email = clean_email(email)

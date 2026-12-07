@@ -145,7 +145,8 @@ def main():
     campus, hall_cal = load_campus(), load_hall_calendar()
     rng = random.Random(SEED)
     all_rows = []
-    for team in campus["staff_teams"]:
+    staffs = [t for t in campus["staff_teams"] if not t.get("demo")]   # leave out the made-up demo staff
+    for team in staffs:
         t0 = time.perf_counter()
         all_rows += run_year(team, hall_cal, rng)
         print(f"  {team['name']}: {time.perf_counter() - t0:.1f}s", flush=True)
@@ -167,7 +168,7 @@ def main():
     say("Table 1. Optimizer, per staff, over the whole year")
     say(f"{'Staff':<52}{'RAs':>4}{'Need':>6}{'RA-nights':>10}{'Uncov':>6}{'Breaks':>7}"
         f"{'Wkend gap':>10}{'Wkday gap':>10}{'Pref %':>7}{'Max s':>7}{'Optimal':>9}")
-    for team in campus["staff_teams"]:
+    for team in staffs:
         rs, last = year("optimizer", team["name"])
         need = f"{team['weekday_coverage']}/{team['weekend_coverage']}"
         pref = 100 * sum(r["preferred_granted"] for r in rs) / sum(r["preferred_marked"] for r in rs)
