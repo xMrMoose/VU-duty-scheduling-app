@@ -122,8 +122,9 @@ Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the
       (Connect Cloud redeploys on every push to `main`; checked Dec 6 that the live page has the Phase 5 code)
 - [x] Added Dec 6: **Admin account and GRD sign-up.** The admin (made once with `python db/admin.py admin EMAIL`, which
       writes a one-time set-password link to `data/private/`) gets an Admin tab: make single-use GRD invite links, turn
-      them off, see each GRD's area, change it, or remove a GRD. A GRD opens the link, picks the area they're in charge
-      of, and creates their account with their name, email and password; they run every staff in that area. 73 tests pass
+      them off, see each GRD's name and staff, move a GRD to another staff, or remove a GRD. A GRD opens the link, picks
+      their area and then the staff they're in charge of, and creates their account with their name, email and
+      password. 73 tests pass
 - [ ] Check the live URL by hand: sign in with the demo accounts in [demo_accounts.md](demo_accounts.md) and click through
 
 ## Phase 7: Live run (a separate session, by Tue 6 pm)

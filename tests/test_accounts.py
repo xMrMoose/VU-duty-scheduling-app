@@ -182,33 +182,37 @@ def test_admin_account_is_set_up_with_a_one_time_link(svc):
         svc.create_admin("grd@example.com")                      # a GRD can't be turned into the admin this way
 
 
-def test_admin_invites_a_grd_who_picks_their_area(svc):
+def test_admin_invites_a_grd_who_picks_their_staff(svc):
     uid, _ = svc.create_admin("admin@example.com")
     admin = svc.identity(uid)
     token = svc.admin_grd_invite(admin)
     link = svc.read_link(token)
     assert link["kind"] == "grd" and link["team_ids"] == []
     with pytest.raises(AuthError):
-        svc.join_grd(token, "new.grd@example.com", PW, PW, name="Jordan Lee")                  # must pick an area
+        svc.join_grd(token, "new.grd@example.com", PW, PW, name="Jordan Lee")                  # must pick a staff
     with pytest.raises(AuthError):
-        svc.join_grd(token, "new.grd@example.com", PW, PW, area="Atlantis", name="Jordan Lee")
+        svc.join_grd(token, "new.grd@example.com", PW, PW, staff="atlantis", name="Jordan Lee")
     for blank in ("", "   ", "x" * 81):                                                        # must give a name
         with pytest.raises(AuthError):
-            svc.join_grd(token, "new.grd@example.com", PW, PW, area="East Campus", name=blank)
+            svc.join_grd(token, "new.grd@example.com", PW, PW, staff="east-sheehan", name=blank)
     assert svc.auth.find_user_id("new.grd@example.com") is None
-    grd = svc.join_grd(token, "new.grd@example.com", PW, PW, area="East Campus", name="  Jordan   Lee ")
-    assert grd.role == "grd" and set(grd.team_ids) == {"east-good-counsel", "east-sheehan", "east-sullivan"}
+    grd = svc.join_grd(token, "new.grd@example.com", PW, PW, staff="east-sheehan", name="  Jordan   Lee ")
+    assert grd.role == "grd" and grd.team_ids == ("east-sheehan",)                  # one staff, not the whole area
     assert grd.name == "Jordan Lee"
     with pytest.raises(AuthError):
-        svc.join_grd(token, "other@example.com", PW, PW, area="East Campus", name="Sam Park")  # single use
+        svc.join_grd(token, "other@example.com", PW, PW, staff="east-sheehan", name="Sam Park")  # single use
 
     ov = svc.grd_overview(admin)
     row = next(a for a in ov["accounts"] if a["email"] == "new.grd@example.com")
-    assert row["areas"] == ["East Campus"] and row["display_name"] == "Jordan Lee"
+    assert row["staffs"] == ["Sheehan Staff (East Campus)"] and row["display_name"] == "Jordan Lee"
+    assert svc.area_staffs("East Campus") == {"east-good-counsel": "Good Counsel Staff", "east-sheehan": "Sheehan Staff",
+                                               "east-sullivan": "Sullivan Staff"}
     assert ov["invites"][0]["state"] == "used"
 
-    svc.set_grd_area(admin, grd.user_id, "Main Campus")
-    assert all(svc.store.team(t)["area"] == "Main Campus" for t in svc.identity(grd.user_id).team_ids)
+    svc.set_grd_staff(admin, grd.user_id, "main-st-marys")
+    assert svc.identity(grd.user_id).team_ids == ("main-st-marys",)
+    with pytest.raises(AuthError):
+        svc.set_grd_staff(admin, grd.user_id, "atlantis")
     svc.remove_grd(admin, grd.user_id)
     assert svc.identity(grd.user_id) is None
     with pytest.raises(AuthError):
@@ -220,7 +224,7 @@ def test_only_the_admin_manages_grds(svc):
     admin = svc.identity(uid)
     grd = make_grd(svc)
     for action in (lambda: svc.admin_grd_invite(grd), lambda: svc.grd_overview(grd),
-                   lambda: svc.set_grd_area(grd, grd.user_id, "Main Campus"),
+                   lambda: svc.set_grd_staff(grd, grd.user_id, "main-st-marys"),
                    lambda: svc.remove_grd(grd, grd.user_id)):
         with pytest.raises(PermissionError):
             action()

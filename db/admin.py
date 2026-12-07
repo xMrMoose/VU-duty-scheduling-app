@@ -3,7 +3,7 @@ SUPABASE_SECRET_KEY in .env. Day to day, the admin makes GRD invite links on the
 
     python db/admin.py admin EMAIL [--name NAME]  # make the admin account (or a new set-password link for it)
     python db/admin.py demo-accounts              # (re)create the demo GRD and demo RA, new passwords
-    python db/admin.py grd-invite [STAFF_ID ...]  # single-use GRD invite link (14 days); no ids = GRD picks the area
+    python db/admin.py grd-invite [STAFF_ID ...]  # single-use GRD invite link (14 days); no ids = GRD picks their staff
     python db/admin.py demo-fill STAFF_ID on|off  # made-up availability for this staff's missing submissions
 
 The demo accounts are meant to be shared (the professor and classmates sign in with them), so they are written to
@@ -109,7 +109,7 @@ def grd_invite(svc: AccountService, staff_ids: list[str], base_url: str) -> None
     PRIVATE.mkdir(parents=True, exist_ok=True)
     out = PRIVATE / "grd_invites.md"
     with out.open("a", encoding="utf-8") as f:
-        f.write(f"- {datetime.now():%Y-%m-%d %H:%M}, for {', '.join(staff_ids) or 'the area the GRD picks'}, "
+        f.write(f"- {datetime.now():%Y-%m-%d %H:%M}, for {', '.join(staff_ids) or 'the staff the GRD picks'}, "
                 f"single use, 14 days: {base_url.rstrip('/')}/?join={token}\n")
     print(f"GRD invite link written to {out.relative_to(APP_DIR)}. Send it to the GRD yourself.")
 

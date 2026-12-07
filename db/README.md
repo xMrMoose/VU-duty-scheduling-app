@@ -47,7 +47,7 @@ deletes or replaces RAs, availability or published months.
 ```
 python db/admin.py admin EMAIL                # the admin account, or a new set-password link for it
 python db/admin.py demo-accounts              # demo GRD (all demo staffs) and demo RA (Ana, Good Counsel)
-python db/admin.py grd-invite [STAFF_ID ...]  # single-use GRD invite link, 14 days (no ids: the GRD picks the area)
+python db/admin.py grd-invite [STAFF_ID ...]  # single-use GRD invite link, 14 days (no ids: the GRD picks their staff)
 python db/admin.py demo-fill STAFF_ID off     # stop filling missing availability with made-up data
 ```
 
@@ -55,9 +55,9 @@ python db/admin.py demo-fill STAFF_ID off     # stop filling missing availabilit
 shown; the command writes a one-time set-password link (24 hours) to `data/private/admin_link.md`, and the admin opens
 it to choose their password. Run it again for a new link if the admin forgets the password. After that, the admin signs
 in like anyone else and gets an **Admin** tab: make a GRD invite link (single use, 14 days, shown once), turn off unused
-links, see every GRD with their name and area, change a GRD's area, or remove a GRD. A GRD opens the link, picks the
-area they're in charge of, and creates their account with their name, email and password; they run every staff in that
-area. The admin also sees every staff on the GRD tabs.
+links, see every GRD with their name and staff, move a GRD to another staff, or remove a GRD. A GRD opens the link,
+picks their area and then the staff they're in charge of, and creates their account with their name, email and
+password; they run that staff. The admin also sees every staff on the GRD tabs.
 
 Demo account passwords go to `docs/demo_accounts.md` (public on purpose; demo staffs only). GRD invite and admin links go
 only to `data/private/` (gitignored), never to the screen. Before a staff uses real RA

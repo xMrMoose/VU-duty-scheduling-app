@@ -159,13 +159,9 @@ def join_staff_ui(link):
     ), class_="auth-card")
 
 
-def area_choices():
-    """Area name -> "East Campus (Good Counsel, Sheehan, Sullivan)" for the area pickers."""
-    out = {}
-    for area in ACCOUNTS.areas():
-        staffs = [t["name"].removesuffix(" Staff") for t in STORE.teams() if t["area"] == area]
-        out[area] = f"{area} ({'; '.join(staffs)})"
-    return out
+def staffs_by_area():
+    """{area: {staff id: staff name}}: a staff picker grouped by area."""
+    return {area: ACCOUNTS.area_staffs(area) for area in ACCOUNTS.areas()}
 
 
 def join_grd_ui(link):
@@ -173,9 +169,11 @@ def join_grd_ui(link):
         names = ", ".join(STORE.team(t)["name"] for t in link["team_ids"])
         scope = [ui.p(f"You'll run: {names}. This link works once.", class_="text-muted small")]
     else:
-        scope = [ui.p("Choose the area you're in charge of for duty scheduling; you'll run every staff in it. "
-                      "This link works once.", class_="text-muted small"),
-                 ui.input_select("g_area", "Your area", {"": "Pick your area", **area_choices()}, width="100%")]
+        scope = [ui.p("Choose your area, then the staff you're in charge of for duty scheduling. This link works "
+                      "once.", class_="text-muted small"),
+                 ui.input_select("g_area", "Your area", {"": "Pick your area", **{a: a for a in ACCOUNTS.areas()}},
+                                 width="100%"),
+                 ui.input_select("g_staff", "Your staff", {"": "Pick your area first"}, width="100%")]
     return ui.card(ui.card_body(
         ui.h4("Create your GRD account"),
         *scope,
@@ -264,7 +262,8 @@ def admin_ui():
     return ui.layout_columns(
         ui.card(
             ui.card_header("Invite a GRD"),
-            ui.p("Make a link and send it to the GRD yourself (email, text). They open it, choose the area they're in "
+            ui.p("Make a link and send it to the GRD yourself (email, text). They open it, choose their area and the "
+                 "staff they're in "
                  "charge of, and create their account with an email and password. Each link works once, for 14 days, "
                  "and is shown only when you make it.", class_="small text-muted"),
             ui.input_action_button("admin_invite_btn", "Make GRD invite link", class_="btn-primary"),
@@ -277,9 +276,9 @@ def admin_ui():
             ui.output_ui("admin_grds"),
             ui.hr(),
             ui.input_select("admin_pick_grd", "Manage a GRD", {}, width="100%"),
-            ui.div(ui.input_select("admin_area", "Area", {"": "Pick an area", **area_choices()}, width="100%"),
+            ui.div(ui.input_select("admin_staff", "Staff", {"": "Pick a staff", **staffs_by_area()}, width="100%"),
                    class_="mt-1"),
-            ui.div(ui.input_action_button("admin_area_btn", "Change area", class_="btn-outline-primary"),
+            ui.div(ui.input_action_button("admin_staff_btn", "Change staff", class_="btn-outline-primary"),
                    ui.input_action_button("admin_remove_btn", "Remove GRD", class_="btn-outline-danger"),
                    class_="d-flex gap-2"),
         ),
@@ -441,9 +440,16 @@ def server(input, output, session):
     async def _join_grd():
         lk = link()
         req(lk)
-        area = input.g_area() if not lk[2]["team_ids"] else None
-        await attempt(lambda: ACCOUNTS.join_grd(lk[1], input.g_email(), input.g_pw(), input.g_pw2(), area=area,
+        staff = input.g_staff() if not lk[2]["team_ids"] else None
+        await attempt(lambda: ACCOUNTS.join_grd(lk[1], input.g_email(), input.g_pw(), input.g_pw2(), staff=staff,
                                                 name=input.g_name()))
+
+    @reactive.effect
+    @reactive.event(input.g_area)
+    def _join_staff_choices():
+        area = input.g_area()
+        staffs = ACCOUNTS.area_staffs(area) if area else {}
+        ui.update_select("g_staff", choices={"": "Pick your staff" if staffs else "Pick your area first", **staffs})
 
     @reactive.effect
     @reactive.event(input.r_btn)
@@ -1393,6 +1399,9 @@ def server(input, output, session):
             ui.notification_show(done_msg, type="message")
         return True
 
+    def staff_summary(staffs):
+        return "no staff" if not staffs else "; ".join(staffs) if len(staffs) <= 3 else f"{len(staffs)} staffs"
+
     @reactive.calc
     def admin_overview():
         changed()
@@ -1447,18 +1456,18 @@ def server(input, output, session):
         accounts = admin_overview()["accounts"]
         rows = [ui.tags.tr(ui.tags.td(a.get("display_name") or ui.span("no name", class_="text-muted")),
                            ui.tags.td(a["email"]),
-                           ui.tags.td("Admin (all staffs)" if a["role"] == "admin" else ", ".join(a["areas"]) or "none"),
+                           ui.tags.td("Admin (all staffs)" if a["role"] == "admin" else staff_summary(a["staffs"])),
                            ui.tags.td(fmt_time(a["created_at"])))
                 for a in accounts]
         return ui.tags.table(
-            ui.tags.thead(ui.tags.tr(ui.tags.th("Name"), ui.tags.th("Email"), ui.tags.th("Area"),
+            ui.tags.thead(ui.tags.tr(ui.tags.th("Name"), ui.tags.th("Email"), ui.tags.th("Staff"),
                                      ui.tags.th("Joined"))),
             ui.tags.tbody(*rows), class_="table table-sm roster")
 
     @reactive.effect
     def _admin_pick_choices():
         grds = {a["user_id"]: (f"{a['display_name']} ({a['email']}), " if a.get("display_name") else f"{a['email']}, ")
-                + (", ".join(a["areas"]) or "no area")
+                + staff_summary(a["staffs"])
                 for a in admin_overview()["accounts"] if a["role"] == "grd"}
         with reactive.isolate():
             cur = isolated("admin_pick_grd")
@@ -1467,14 +1476,14 @@ def server(input, output, session):
             ui.update_select("admin_pick_grd", choices=grds, selected=cur if cur in grds else next(iter(grds), None))
 
     @reactive.effect
-    @reactive.event(input.admin_area_btn)
-    def _admin_area():
-        uid, area = input.admin_pick_grd(), input.admin_area()
+    @reactive.event(input.admin_staff_btn)
+    def _admin_staff():
+        uid, staff = input.admin_pick_grd(), input.admin_staff()
         req(uid)
-        if not area:
-            fail("Pick an area first.")
+        if not staff:
+            fail("Pick a staff first.")
             return
-        admin_action(lambda f: ACCOUNTS.set_grd_area(f, uid, area), f"Area changed to {area}.")
+        admin_action(lambda f: ACCOUNTS.set_grd_staff(f, uid, staff), f"Staff changed to {STORE.team(staff)['name']}.")
 
     @reactive.effect
     @reactive.event(input.admin_remove_btn)
