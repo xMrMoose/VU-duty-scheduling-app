@@ -642,6 +642,11 @@ def server(input, output, session):
                 state = ui.span("overdue" if x["overdue"] else "not yet",
                                 class_="state text-danger fw-semibold" if x["overdue"] else "state")
             items.append(ui.tags.li(ui.span(ui.HTML(tick(colors[x["ra"]])), x["ra"], class_="name"), state))
+        short = st["not_on_roster"]
+        if short:
+            items.append(ui.tags.li(
+                ui.span(f"{short} RA{'s' if short > 1 else ''} not on the roster yet", class_="name text-muted"),
+                ui.span("add in Team setup", class_="state text-danger fw-semibold")))
         return ui.div(ui.div(head, class_="sub-head"), ui.tags.ul(*items, class_="sub-list"))
 
     # GRD enters availability for an RA (for example one who sent it by text or can't sign in)
@@ -717,10 +722,11 @@ def server(input, output, session):
         if not grd_may_act():
             return
         t, ym = team(), input.month()
-        missing = STORE.missing_submissions(t, ym)
-        if missing:
-            ui.notification_show(f"Still waiting on: {', '.join(missing)}. You can enter it for them with "
-                                 "'Enter availability for an RA'.", type="warning")
+        blockers = STORE.run_blockers(t, ym)
+        if blockers:
+            ui.notification_show(ui.div(ui.strong("Not ready to optimize yet:"),
+                                        ui.tags.ul(*[ui.tags.li(b) for b in blockers])),
+                                 type="warning", duration=10)
             return
         h = cur_holds()
         try:
@@ -1306,7 +1312,28 @@ def server(input, output, session):
                 for r in counts]
         avg = {c: sum(x[c] for x in current.values()) / len(current) for c in ("weekday", "weekend")}
         pair = (ui.tags.th("Weekday", class_="num gs"), ui.tags.th("Weekend", class_="num"))
+        # An RA with no nights and no current balance counts as having worked nothing, which is usually a new RA
+        # someone forgot to set: the optimizer would give them extra nights to catch up with the whole staff.
+        zero = [r for r, x in counts.items()
+                if not any(x[c] for c in ("weekday", "weekend")) and not any(k in x for k in FAIR_KEYS.values())]
+        others = [x for r, x in current.items() if r not in zero]
+        warn = None
+        if zero and others and any(avg.values()):
+            def b(r, c):
+                return f"{bal[r, c]:+.2f}".replace("-", "−")
+            rest = {c: round(sum(x[c] for x in others) / len(others)) for c in ("weekday", "weekend")}
+            warn = ui.div(
+                ui.strong(f"{', '.join(zero)} {'has' if len(zero) == 1 else 'have'} 0 nights and no current "
+                          "balance."),
+                " Saved like this, they count as having worked nothing this year: "
+                + "; ".join(f"{r} would start at {b(r, 'weekday')} weekday and {b(r, 'weekend')} weekend"
+                            for r in zero)
+                + ", and the optimizer would give them extra nights to catch up. If they're new, set their current "
+                f"balance to about the rest of the staff's average ({rest['weekday']} weekday, {rest['weekend']} "
+                "weekend) so they start even.",
+                class_="alert alert-warning py-2 mt-3")
         return ui.div(
+            warn,
             ui.h6("Balances these numbers give", class_="mt-3"),
             ui.p(ui.tags.small(f"Staff average: {avg['weekday']:.2f} weekday and {avg['weekend']:.2f} weekend nights. "
                                "Catch-up balance = current balance minus the staff average: +1.00 means one night more "

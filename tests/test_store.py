@@ -211,8 +211,30 @@ def test_target_date_and_submission_tracking(store):
     early = store.submission_status(real, ym, today=date(2026, 11, 21))
     assert not any(x["overdue"] for x in early["rows"])
     assert store.missing_submissions(real, ym) == ["Chris", "Diego", "Emma", "Finn"]
+    assert len(store.run_blockers(real, ym)) == 1 and "Chris, Diego, Emma, Finn" in store.run_blockers(real, ym)[0]
     store.set_target_date(real, ym, None)
     assert store.target_date(real, ym) is None
+
+
+def test_optimizer_waits_for_the_full_staff_and_every_submission(store):
+    gc = store.team(DEMO)
+    store.roster(gc)
+    real = {**gc, "demo_fill": False}                    # act like a real staff: no made-up availability
+    ym = "2026-12"
+    nights = open_nights(store, real, ym)
+    for r in ["Ana", "Brooke", "Chris", "Diego", "Emma"]:
+        store.submit(real, ym, r, {d: AVAILABLE for d in nights})
+    store.deactivate_ra(DEMO, "Finn")                    # 5 on the roster of a 6-RA staff, all 5 submitted
+    st = store.submission_status(real, ym)
+    assert (st["done"], st["total"], st["not_on_roster"]) == (5, 6, 1)
+    assert store.missing_submissions(real, ym) == []
+    blockers = store.run_blockers(real, ym)
+    assert len(blockers) == 1 and "only 5 are on the roster" in blockers[0]
+    store.add_ra(DEMO, "Rowan")                          # the 6th RA joins but hasn't submitted
+    assert store.submission_status(real, ym)["not_on_roster"] == 0
+    assert "Rowan" in store.run_blockers(real, ym)[0]
+    store.submit(real, ym, "Rowan", {d: AVAILABLE for d in nights}, source="grd")
+    assert store.run_blockers(real, ym) == []
 
 
 def test_run_keeps_locks_and_blocks(store):

@@ -343,7 +343,8 @@ class BaseStore:
 
     def submission_status(self, team: dict, ym: str, today: date | None = None) -> dict:
         """Who has submitted for the month, against the target date. Late submissions are fine; they're only noted.
-        Returns {"target", "done", "total", "rows": [{ra, submitted, when, source, late, overdue}]}."""
+        Returns {"target", "done", "total", "not_on_roster", "rows": [{ra, submitted, when, source, late, overdue}]}.
+        total counts the staff's full size, so RAs not on the roster yet count as not submitted (not_on_roster)."""
         target = self.target_date(team, ym)
         today = today or datetime.now(LOCAL_TZ).date()
         subs = self._fill_demo(team, ym)
@@ -357,11 +358,31 @@ class BaseStore:
             else:
                 rows.append({"ra": r, "submitted": False, "when": None, "source": None, "late": False,
                              "overdue": bool(target and today > target)})
-        return {"target": target, "done": sum(x["submitted"] for x in rows), "total": len(rows), "rows": rows}
+        short = self.roster_shortfall(team)
+        return {"target": target, "done": sum(x["submitted"] for x in rows), "total": len(rows) + short,
+                "not_on_roster": short, "rows": rows}
 
     def missing_submissions(self, team: dict, ym: str) -> list[str]:
         done = self.submissions(team, ym)
         return [r for r in self.roster(team) if r not in done]
+
+    def roster_shortfall(self, team: dict) -> int:
+        """How many RAs the roster is short of the staff's size (data/campus.json). 0 if the size isn't known."""
+        return max(0, (team.get("staff_size") or 0) - len(self.roster(team)))
+
+    def run_blockers(self, team: dict, ym: str) -> list[str]:
+        """Why the month can't be optimized yet: the roster must reach the staff's size, and every RA on it must have
+        availability for the month (submitted by the RA, entered by the GRD, or demo data). [] when it can run."""
+        out = []
+        short = self.roster_shortfall(team)
+        if short:
+            out.append(f"{team['name']} has {team['staff_size']} RAs, but only {len(self.roster(team))} are on the "
+                       f"roster. Add the {'missing RA' if short == 1 else f'{short} missing RAs'} in Team setup.")
+        missing = self.missing_submissions(team, ym)
+        if missing:
+            out.append(f"Still waiting on availability from {', '.join(missing)}. You can enter it for them with "
+                       "'Enter availability for an RA'.")
+        return out
 
     def submit(self, team: dict, ym: str, ra: str, marks: dict[date, str], source: str = "ra") -> None:
         """Save an RA's marks for every open night of the month."""
