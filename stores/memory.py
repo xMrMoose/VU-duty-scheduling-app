@@ -68,6 +68,13 @@ class MemoryStore(BaseStore):
     def _save_published(self, team_id, ym, record):
         self._published[team_id, ym] = {**copy.deepcopy(record), "published_at": datetime.now(timezone.utc)}
 
+    def _save_edit(self, team_id, ym, assignments, balances, result):
+        rec = self._published[team_id, ym]
+        rec.update(assignments=copy.deepcopy(assignments), balances=dict(balances), result=copy.deepcopy(result))
+
+    def _save_balances(self, team_id, ym, balances):
+        self._published[team_id, ym]["balances"] = dict(balances)
+
     # ---- accounts and invites ----------------------------------------------------------------------------------
     def _accounts_init(self):
         if not hasattr(self, "_accounts"):

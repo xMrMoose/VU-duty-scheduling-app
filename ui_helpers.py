@@ -46,6 +46,9 @@ body { font-family:'Montserrat',Arial,sans-serif; background:#f6f8fb; color:#1d2
 .chip.locked::after { content:" locked"; font-weight:400; font-size:.68rem; color:var(--muted); }
 .chip.blocked { border-left-color:#bbb; background:transparent; color:#8a8a8a; text-decoration:line-through; }
 .cal.edit .chip[data-ra] { cursor:pointer; }
+.cal.pick td[data-date] { cursor:pointer; }
+.cal.pick td[data-date]:hover { box-shadow: inset 0 0 0 2px var(--gold); }
+.cal td.changed { background:#fff8e1; box-shadow: inset 0 0 0 2px #d4a017; }
 .cal.edit .chip[data-ra]:hover { background:#e6ecf5; }
 .cal.edit .chip.blocked[data-ra]:hover { background:#f3f3f3; }
 .brk-label { font-size:.72rem; margin-top:8px; line-height:1.2; }
@@ -79,9 +82,11 @@ def _weeks(inp: MonthInput):
 
 
 def calendar_html(inp: MonthInput, assignments: dict, uncovered: dict | None = None, locked=(), blocked=(),
-                  editable: bool = False) -> str:
+                  editable: bool = False, pickable: bool = False, changed=()) -> str:
     """The month as a Sunday-first grid. locked: (ra, date) pairs shown as locked chips; blocked: pairs shown struck
-    through. editable: chips carry data-ra/data-date so a click can lock or block them (the app's JS)."""
+    through. editable: chips carry data-ra/data-date so a click can lock or block them (the app's JS).
+    pickable: each open night carries data-date so a click picks it for editing; changed nights are highlighted."""
+    changed = set(changed)
     colors = ra_colors(inp.ras)
     uncovered = uncovered or {}
     locked, blocked = set(locked), set(blocked)
@@ -104,7 +109,8 @@ def calendar_html(inp: MonthInput, assignments: dict, uncovered: dict | None = N
                 cells.append(f'<td class="brk"><div class="day">{d.day}</div>'
                              f'<div class="brk-label">Break<br>scheduled separately</div></td>')
                 continue
-            cls = "wkend" if inp.cat(d) == "weekend" else ""
+            cls = ("wkend" if inp.cat(d) == "weekend" else "") + (" changed" if d in changed else "")
+            pick = f' data-date="{d.isoformat()}"' if pickable else ""
             on = list(assignments.get(d, []))
             on += sorted(r for r, ld in locked if ld == d and r not in on)        # locked since the last run
             on += sorted(r for r, bd in blocked if bd == d and r not in on)       # blocked, shown struck through
@@ -112,15 +118,16 @@ def calendar_html(inp: MonthInput, assignments: dict, uncovered: dict | None = N
                             for r in on)
             if uncovered.get(d):
                 chips += f'<span class="chip miss">Uncovered x{uncovered[d]}</span>'
-            cells.append(f'<td class="{cls}"><div class="day">{d.day}<span class="need">needs {need}</span></div>'
+            cells.append(f'<td class="{cls}"{pick}><div class="day">{d.day}<span class="need">needs {need}</span></div>'
                          f'{chips}</td>')
         rows.append("<tr>" + "".join(cells) + "</tr>")
     head = "".join(f"<th>{n}</th>" for n in DAY_NAMES)
-    return (f'<table class="cal{" edit" if editable else ""}"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    return (f'<table class="cal{" edit" if editable else ""}{" pick" if pickable else ""}"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
             '<div class="legend">Shaded = weekend night (counts toward weekend fairness). '
             'Striped = break night, scheduled separately.'
             + (' Outlined = locked on duty. Struck through = blocked from that night.' if locked or blocked else '')
             + (' Click a name to lock or block it, then run the optimizer again.' if editable else '')
+            + (' Click a night to change who is on duty. Highlighted = changed, not saved yet.' if pickable else '')
             + '</div>')
 
 

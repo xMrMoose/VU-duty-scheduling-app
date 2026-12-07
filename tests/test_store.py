@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scheduler.model import AVAILABLE, CATEGORIES, PREFERRED, UNAVAILABLE  # noqa: E402
 from stores import MemoryStore, database_url  # noqa: E402
+from stores.base import ym_dates  # noqa: E402
 
 GC = "east-good-counsel"
 DB_URL = database_url()
@@ -295,3 +296,78 @@ def test_starting_point_overrides_carry_forward_and_is_validated(store):
         with pytest.raises(ValueError):
             store.set_start_counts(gc, "2026-10", bad)
     assert store.start_counts(gc, "2026-10") == fixed                # nothing changed by the bad saves
+
+
+def test_edit_published_month_and_carry_forward(store):
+    gc = store.team(GC)
+    for ym in ("2026-09", "2026-10", "2026-11"):
+        store.publish(store.run(gc, ym))
+    sep = store.published(gc, "2026-09")
+    nov_before = store.published(gc, "2026-11")["balances"]
+
+    # Give Ana one more September night by taking one from Brooke: a rule may break, but it still saves.
+    d = next(d for d, rs in sorted(sep["result"]["assignments"].items()) if "Brooke" in rs and "Ana" not in rs)
+    change = {d: ["Ana" if r == "Brooke" else r for r in sep["result"]["assignments"][d]]}
+    prev = store.preview_edit(gc, "2026-09", change)
+    assert prev["changed"] == [d]
+    assert store.published(gc, "2026-09")["result"]["assignments"][d] == sep["result"]["assignments"][d]  # not saved
+    entry = store.edit_published(gc, "2026-09", change, by="grd@example.com", note="Ana covered for Brooke")
+    assert entry["recalculated"] == ["2026-10", "2026-11"]
+    assert entry["changes"][0]["night"] == d.isoformat() and entry["note"] == "Ana covered for Brooke"
+
+    again = reopen(store)
+    sep2 = again.published(gc, "2026-09")
+    assert sep2["result"]["assignments"][d] == change[d]
+    assert sep2["published_at"] == sep["published_at"]                     # editing isn't republishing
+    assert sep2["result"]["edits"][-1]["by"] == "grd@example.com"
+    c = sep2["inp"].cat(d)
+    assert sep2["balances"]["Ana", c] == pytest.approx(sep["balances"]["Ana", c] + 1, abs=1e-3)
+    assert sep2["balances"]["Brooke", c] == pytest.approx(sep["balances"]["Brooke", c] - 1, abs=1e-3)
+    # The +1/-1 carries through October into November's saved balances; their calendars are unchanged.
+    nov = again.published(gc, "2026-11")
+    assert nov["balances"]["Ana", c] == pytest.approx(nov_before["Ana", c] + 1, abs=1e-3)
+    assert nov["balances"]["Brooke", c] == pytest.approx(nov_before["Brooke", c] - 1, abs=1e-3)
+    # December (not published) starts from the new November balances.
+    inp, carried = again.month_input(gc, "2026-12")
+    assert carried == "2026-11" and inp.prior_balance["Ana", c] == pytest.approx(nov["balances"]["Ana", c], abs=1e-3)
+
+
+def test_edit_warns_but_saves_rule_breaks_and_refuses_bad_input(store):
+    gc = store.team(GC)
+    store.publish(store.run(gc, "2026-11"))
+    pub = store.published(gc, "2026-11")
+    a = pub["result"]["assignments"]
+    # Put the RA from one night on the next night too: back-to-back.
+    d = next(d for d in sorted(a) if a[d] and a.get(date.fromordinal(d.toordinal() + 1)))
+    nxt = date.fromordinal(d.toordinal() + 1)
+    ra = a[d][0]
+    change = {nxt: [ra] + [r for r in a[nxt] if r != ra][: len(a[nxt]) - 1]}
+    prev = store.preview_edit(gc, "2026-11", change)
+    assert any("back-to-back" in p for p in prev["new_problems"])
+    entry = store.edit_published(gc, "2026-11", change, by="grd@example.com")
+    assert any("back-to-back" in p for p in entry["problems"])               # recorded, not refused
+
+    # Leaving a night empty is allowed and shows as uncovered.
+    empty = store.edit_published(gc, "2026-11", {d: []}, by="grd@example.com")
+    assert any("0 on duty" in p for p in empty["problems"])
+    assert reopen(store).published(gc, "2026-11")["result"]["uncovered"][d] == pub["inp"].coverage[d]
+
+    for bad in ({d: ["Zed"]}, {d: [ra, ra]}, {date(2026, 12, 1): [ra]}, {date(2026, 11, 26): [ra]}):   # 11/26: break
+        with pytest.raises(ValueError):
+            store.edit_published(gc, "2026-11", bad, by="grd@example.com")
+    with pytest.raises(ValueError):
+        store.edit_published(gc, "2026-11", {}, by="grd@example.com")       # nothing changed
+    with pytest.raises(ValueError):
+        store.preview_edit(gc, "2026-12", {d: [ra]})                         # not published
+    assert len(reopen(store).published(gc, "2026-11")["result"]["edits"]) == 2
+
+
+def test_republishing_recalculates_later_months(store):
+    gc = store.team(GC)
+    for ym in ("2026-09", "2026-10"):
+        store.publish(store.run(gc, ym))
+    oct_before = store.published(gc, "2026-10")["balances"]
+    sep = store.run(gc, "2026-09", blocked={("Ana", d) for d in ym_dates("2026-09")})     # Ana off all September
+    assert store.publish(sep) == ["2026-10"]
+    oct_after = reopen(store).published(gc, "2026-10")["balances"]
+    assert oct_after["Ana", "weekday"] < oct_before["Ana", "weekday"]

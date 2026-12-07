@@ -100,11 +100,18 @@ Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the
       starts at their nights minus the staff average; this replaces carry-forward for that month. The form is prefilled
       with the running totals from published months, and previews the balances before saving
 
-## Phase 5: Edits after publishing (Tue morning)
+## Phase 5: Edits after publishing ✅ done Dec 6
 
-- [ ] The GRD edits or swaps assignments on the published calendar
-- [ ] Every edit is checked with `scheduler/ledger.py`; the app warns when a rule breaks but still lets the GRD save
-- [ ] Fairness balances are recalculated from the edited calendar
+- [x] The GRD edits or swaps assignments on the published calendar: click a night, choose who is on duty, Apply (a swap
+      is two nights). Changes are held until **Save changes**, and the calendar, fairness table and rule check show the
+      edited version first
+- [x] Every edit is checked with `scheduler/ledger.py` (including the start of next month if it's published); the app
+      warns when a rule breaks but still lets the GRD save. Each save goes in the month's edit history (who, when,
+      what changed, an optional note, and any rule it broke)
+- [x] Fairness balances are recalculated from the edited calendar, and so are the saved balances of later published
+      months that carry forward from it (republishing a month does the same, which fixes the old carry-forward gap)
+- [x] Tests: edits save and carry forward, rule breaks are recorded not refused, bad edits save nothing,
+      republishing recalculates later months. 67 pass
 
 ## Phase 6: Final deploy and demo run (Tue, by 6 pm)
 

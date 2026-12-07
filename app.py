@@ -3,7 +3,8 @@
 Everyone signs in. What a person sees depends on their account:
 - GRD: build schedule (pick staff and month, set a target date and track submissions, enter availability for an RA,
   run the OR-Tools optimizer, review the calendar, fairness table and rule checks, lock or block RA-nights and re-run,
-  ask Groq for a summary, publish) and team setup (roster, invite link, reset links).
+  ask Groq for a summary, publish, then edit the published calendar for swaps), enter the fairness starting point,
+  and team setup (roster, invite link, reset links).
 - RA: mark their own availability for a month and see the published calendar.
 - Invite links (?join=...) and reset links (?reset=...) open a join or set-password form instead of sign-in.
 
@@ -16,7 +17,7 @@ Run locally from this folder:  shiny run app.py --reload
 from __future__ import annotations
 
 import secrets
-from datetime import date
+from datetime import date, datetime
 from urllib.parse import parse_qs
 
 import pandas as pd
@@ -28,7 +29,7 @@ from scheduler.explain import build_facts, write_note
 from scheduler.ledger import check_rules
 from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, LockConflict, category
 from stores import CAMPUS, DEMO_STAFF_SIZE, EXTRA_WEEKEND, MONTHS, make_store, month_label
-from stores.base import START, prev_ym, start_balances
+from stores.base import START, fmt_time, prev_ym, start_balances
 from ui_helpers import CSS, DAY_NAMES, availability_html, calendar_html
 
 STORE = make_store()
@@ -71,6 +72,10 @@ Shiny.addCustomMessageHandler('clean_url', function(m) { history.replaceState(nu
 document.addEventListener('click', function(e) {
   var c = e.target.closest('.cal.edit .chip[data-ra]');
   if (c) { Shiny.setInputValue('chip_pick', {ra: c.dataset.ra, date: c.dataset.date}, {priority: 'event'}); }
+});
+document.addEventListener('click', function(e) {
+  var td = e.target.closest('.cal.pick td[data-date]');
+  if (td) { Shiny.setInputValue('day_pick', td.dataset.date, {priority: 'event'}); }
 });
 function copyField(id) {
   var el = document.getElementById(id); el.select();
@@ -200,6 +205,7 @@ def grd_ui(w):
         ui.output_ui("status"),
         ui.navset_card_underline(
             ui.nav_panel("Schedule", ui.output_ui("calendar"), ui.output_ui("holds_form"), ui.output_ui("holds_list"),
+                         ui.output_ui("edit_box"), ui.output_ui("edit_history"),
                          ui.output_ui("fairness_head"),
                          ui.output_data_frame("fairness"), ui.output_ui("checks")),
             ui.nav_panel("AI summary", ui.output_ui("note")),
@@ -270,6 +276,7 @@ def server(input, output, session):
     link_done = reactive.value(False)  # True once someone signed in this visit: the address-bar link is spent
     holds = reactive.value({})         # {(team_id, ym): {"locked": frozenset, "blocked": frozenset}} for the next run
     picked = reactive.value(None)      # (ra, date) whose calendar chip was clicked
+    edits = reactive.value({})         # {(team_id, ym): {date: [ras]}} unsaved edits to a published month
 
     def bump():
         changed.set(changed.get() + 1)
@@ -282,6 +289,7 @@ def server(input, output, session):
         draft.set(None)
         ai_note.set(None)
         holds.set({})
+        edits.set({})
         who.set(ident)
         link_done.set(True)
         await session.send_custom_message("clean_url", {})    # take the token out of the address bar
@@ -444,7 +452,15 @@ def server(input, output, session):
         if d and d["key"] == key():
             return {**d, "status": "draft"}
         pub = STORE.published(team(), input.month())
-        return {**pub, "status": "published"} if pub else None
+        if not pub:
+            return None
+        pending = edits().get(key())
+        if pending:
+            try:
+                return {**STORE.preview_edit(team(), input.month(), pending), "status": "published", "editing": True}
+            except ValueError:          # the roster or calendar changed under the edits: drop them
+                edits.set({k: v for k, v in edits().items() if k != key()})
+        return {**pub, "status": "published"}
 
     @render.ui
     def staff_card():
@@ -656,7 +672,11 @@ def server(input, output, session):
         cover = "every night covered" if not unc else f"{unc} RA-nights uncovered"
         stale = (ui.span(" Locks changed: press Run optimization to apply them.", class_="text-danger fw-semibold")
                  if s["status"] == "draft" and holds_pending() else None)
-        return ui.p(pill, f" {month_label(input.month())} · {cover} · {carry}", stale)
+        n_edits = len(s["result"].get("edits", []))
+        edited = f" · edited {n_edits} time{'s' if n_edits != 1 else ''}" if n_edits else ""
+        unsaved = (ui.span(f" Unsaved changes on {len(s['changed'])} night{'s' if len(s['changed']) != 1 else ''}.",
+                           class_="text-danger fw-semibold") if s.get("editing") else None)
+        return ui.p(pill, f" {month_label(input.month())} · {cover} · {carry}{edited}", stale, unsaved)
 
     @render.ui
     def calendar():
@@ -664,7 +684,8 @@ def server(input, output, session):
         if not s:
             return ui.p("The draft calendar appears here.", class_="text-muted")
         if s["status"] != "draft":
-            return ui.HTML(calendar_html(s["inp"], s["result"]["assignments"], s["result"]["uncovered"]))
+            return ui.HTML(calendar_html(s["inp"], s["result"]["assignments"], s["result"]["uncovered"],
+                                         pickable=True, changed=s.get("changed", ())))
         h = cur_holds()
         return ui.HTML(calendar_html(s["inp"], s["result"]["assignments"], s["result"]["uncovered"],
                                      locked=h["locked"], blocked=h["blocked"], editable=True))
@@ -802,6 +823,150 @@ def server(input, output, session):
     def _hold_clear_all():
         if grd_may_act():
             holds.set({k: v for k, v in holds().items() if k != key()})
+
+    # ---------------- GRD: edit the published calendar ----------------
+    def published_shown():
+        s = shown()
+        req(s and s["status"] == "published")
+        return s
+
+    @render.ui
+    def edit_box():
+        s = published_shown()
+        nights = {d.isoformat(): f"{d:%a %b %d}" for d in s["inp"].dates if s["inp"].coverage[d] > 0}
+        with reactive.isolate():       # keep what the GRD picked and typed when this re-draws after Apply
+            current, note = isolated("edit_night"), isolated("edit_note") or ""
+        current = current if current in nights else next(iter(nights))
+        choices, on = night_choices(s, date.fromisoformat(current))
+        parts = [
+            ui.h6("Edit the published calendar", class_="mt-3"),
+            ui.p(ui.tags.small("For swaps and fill-ins after publishing. Click a night on the calendar (or pick it "
+                               "here), choose who is on duty, and press Apply. Changes are checked against the rules "
+                               "and saved only when you press Save changes. A rule may break; you'll see a warning."),
+                 class_="text-muted"),
+            ui.div(
+                ui.input_select("edit_night", "Night", nights, selected=current, width="170px"),
+                ui.input_selectize("edit_ras", "On duty", choices, selected=on, multiple=True, width="320px"),
+                ui.input_action_button("edit_apply", "Apply", class_="btn-outline-primary"),
+                class_="d-flex flex-wrap gap-2 align-items-end",
+            ),
+        ]
+        if s.get("editing"):
+            before = STORE.published(team(), input.month())["result"]["assignments"]
+            lines = [ui.tags.li(f"{d:%a %b %d}: {', '.join(before.get(d, [])) or 'nobody'} → "
+                                f"{', '.join(s['result']['assignments'][d]) or 'nobody'}") for d in s["changed"]]
+            warn = (ui.div(ui.strong("These changes break a rule (you can still save):"),
+                           ui.tags.ul(*[ui.tags.li(p) for p in s["new_problems"]], class_="mb-0"),
+                           class_="alert alert-warning py-2 mt-2")
+                    if s["new_problems"] else ui.p("Rule check on the changes: all rules still pass.",
+                                                   class_="text-success mt-2 mb-1"))
+            parts += [
+                ui.div(ui.strong("Unsaved changes"), ui.tags.ul(*lines, class_="small mb-0"), class_="mt-2")
+                if lines else ui.p("Your changes put every night back the way it was.", class_="text-muted mt-2"),
+                warn,
+                ui.input_text("edit_note", "Note for the edit history (optional)", value=note,
+                              placeholder="e.g. Ana and Brooke swapped", width="420px"),
+                ui.div(ui.input_action_button("edit_save", "Save changes", class_="btn-success"),
+                       ui.input_action_button("edit_discard", "Discard", class_="btn-outline-secondary"),
+                       class_="d-flex gap-2"),
+            ]
+        return ui.div(*parts, class_="edit-box")
+
+    def isolated(name):
+        try:
+            return input[name]()
+        except Exception:               # not on the page yet
+            return None
+
+    def night_choices(s, d):
+        """Every RA on the month's roster, labelled with their mark for night d, and who's on duty (with edits)."""
+        inp = s["inp"]
+        choices = {r: f"{r} ({MARK_CHOICES.get(inp.availability.get((r, d)), 'no mark')})" for r in inp.ras}
+        return choices, s["result"]["assignments"].get(d, [])
+
+    @reactive.effect
+    @reactive.event(input.edit_night)
+    def _edit_choices():
+        s = published_shown()
+        try:
+            d = date.fromisoformat(input.edit_night())
+        except (TypeError, ValueError):
+            return
+        choices, on = night_choices(s, d)
+        ui.update_selectize("edit_ras", choices=choices, selected=on)
+
+    @reactive.effect
+    @reactive.event(input.day_pick)
+    def _day_pick():
+        published_shown()
+        ui.update_select("edit_night", selected=input.day_pick())
+
+    @reactive.effect
+    @reactive.event(input.edit_apply)
+    def _edit_apply():
+        if not grd_may_act():
+            return
+        s = published_shown()
+        try:
+            d = date.fromisoformat(input.edit_night())
+        except (TypeError, ValueError):
+            return
+        ras = [r for r in s["inp"].ras if r in (input.edit_ras() or ())]       # keep roster order
+        pending = {**edits().get(key(), {}), d: ras}
+        try:
+            STORE.preview_edit(team(), input.month(), pending)
+        except ValueError as e:
+            fail(str(e))
+            return
+        edits.set({**edits(), key(): pending})
+
+    @reactive.effect
+    @reactive.event(input.edit_discard)
+    def _edit_discard():
+        edits.set({k: v for k, v in edits().items() if k != key()})
+
+    @reactive.effect
+    @reactive.event(input.edit_save)
+    def _edit_save():
+        f = fresh()
+        if f is None or not f.is_grd or input.staff() not in f.team_ids:
+            return
+        pending = edits().get(key())
+        if not pending:
+            return
+        try:
+            entry = STORE.edit_published(team(), input.month(), pending, by=f.email, note=input.edit_note() or "")
+        except ValueError as e:
+            fail(f"Nothing was saved: {e}")
+            return
+        except Exception as e:      # database failed: the edit is saved all at once or not at all
+            fail(f"Saving failed, nothing was saved: {e}")
+            return
+        edits.set({k: v for k, v in edits().items() if k != key()})
+        bump()
+        later = entry["recalculated"]
+        msg = f"Saved {len(entry['changes'])} change{'s' if len(entry['changes']) != 1 else ''}. Balances recalculated"
+        msg += f" for {month_label(input.month())}" + (f" and {', '.join(month_label(m) for m in later)}." if later
+                                                        else ".")
+        ui.notification_show(msg, type="warning" if entry["problems"] else "message", duration=8)
+
+    @render.ui
+    def edit_history():
+        s = published_shown()
+        log = s["result"].get("edits", [])
+        if not log:
+            return None
+        items = []
+        for e in reversed(log):
+            at = fmt_time(datetime.fromisoformat(e["at"]))
+            ch = "; ".join(f"{date.fromisoformat(c['night']):%b %d}: {', '.join(c['from']) or 'nobody'} → "
+                           f"{', '.join(c['to']) or 'nobody'}" for c in e["changes"])
+            items.append(ui.tags.li(
+                ui.strong(at), f" by {e['by']}: {ch}", f'. "{e["note"]}"' if e.get("note") else "",
+                ui.span(f" Broke a rule: {'; '.join(e['problems'])}", class_="text-warning-emphasis")
+                if e.get("problems") else None,
+            ))
+        return ui.div(ui.h6("Edit history", class_="mt-3"), ui.tags.ul(*items, class_="small"))
 
     @render.ui
     def fairness_head():

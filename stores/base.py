@@ -9,11 +9,11 @@ All RA names here are made up. Demo rosters and demo availability are generated 
 from __future__ import annotations
 
 import random
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 from scheduler.catalog import extra_weekend_nights, load_campus, load_hall_calendar, month_coverage, month_dates
-from scheduler.ledger import month_ledger
+from scheduler.ledger import check_rules, month_ledger
 from scheduler.model import AVAILABLE, CATEGORIES, PREFERRED, UNAVAILABLE, MonthInput, category, solve
 
 CAMPUS = load_campus()
@@ -35,6 +35,11 @@ def month_label(ym: str) -> str:
 def prev_ym(ym: str) -> str:
     y, m = map(int, ym.split("-"))
     return f"{y - 1}-12" if m == 1 else f"{y}-{m - 1:02d}"
+
+
+def next_ym(ym: str) -> str:
+    y, m = map(int, ym.split("-"))
+    return f"{y + 1}-01" if m == 12 else f"{y}-{m + 1:02d}"
 
 
 def ym_dates(ym: str) -> list[date]:
@@ -144,6 +149,16 @@ class BaseStore:
 
     def _save_published(self, team_id: str, ym: str, record: dict) -> None:
         """Save a published month, replacing any earlier version, all at once or not at all."""
+        raise NotImplementedError
+
+    def _save_edit(self, team_id: str, ym: str, assignments: dict[date, list[str]],
+                   balances: dict[tuple[str, str], float], result: dict) -> None:
+        """Replace a published month's assignments, balances and result (with its edit log), all at once. Everything
+        else, including when it was first published, stays."""
+        raise NotImplementedError
+
+    def _save_balances(self, team_id: str, ym: str, balances: dict[tuple[str, str], float]) -> None:
+        """Replace a published month's end-of-month balances (when an earlier month changed)."""
         raise NotImplementedError
 
     # ---- accounts and invites (Phase 3), provided by subclasses ------------------------------------------------
@@ -366,7 +381,9 @@ class BaseStore:
         return {"key": (team["id"], ym), "inp": inp, "result": result,
                 "ledger": month_ledger(inp, result["assignments"]), "carried_from": carried}
 
-    def publish(self, draft: dict) -> None:
+    def publish(self, draft: dict) -> list[str]:
+        """Publish a draft, replacing any earlier version. Returns the later published months whose balances were
+        recalculated because they carry forward from this one."""
         team_id, ym = draft["key"]
         inp, result = draft["inp"], draft["result"]
         self._save_published(team_id, ym, {
@@ -374,10 +391,89 @@ class BaseStore:
             "coverage": dict(inp.coverage),
             "availability": dict(inp.availability),
             "assignments": {d: list(result["assignments"].get(d, [])) for d in inp.dates},
-            "result": {k: v for k, v in result.items() if k != "assignments"},
+            "result": {k: v for k, v in result.items() if k not in ("assignments", "edits")},
             "balances": balances_from_ledger(inp.ras, draft["ledger"]),
             "carried_from": draft.get("carried_from"),
         })
+        return self._carry_forward(self.team(team_id), ym)
+
+    # ---- edits after publishing --------------------------------------------------------------------------------
+    def preview_edit(self, team: dict, ym: str, changes: dict[date, list[str]]) -> dict:
+        """The published month with some nights changed, shaped like published() (so the app can show it), plus:
+        problems (every rule the edited calendar breaks), new_problems (the ones the edit adds, including at the
+        start of next month if it's published) and changed (the nights that differ). Raises ValueError for a change
+        that can't be saved at all (a name not on the month's roster, a night not in the month, a break night)."""
+        pub = self.published(team, ym)
+        if pub is None:
+            raise ValueError(f"{month_label(ym)} isn't published")
+        inp, before = pub["inp"], pub["result"]["assignments"]
+        after = {d: list(rs) for d, rs in before.items()}
+        for d, rs in changes.items():
+            if d not in inp.coverage:
+                raise ValueError(f"{d} is not in {month_label(ym)}")
+            if inp.coverage[d] == 0 and rs:
+                raise ValueError(f"{d:%a %b %d} is a break night, scheduled separately")
+            unknown = [r for r in rs if r not in inp.ras]
+            if unknown:
+                raise ValueError(f"not on the {month_label(ym)} roster: {', '.join(unknown)}")
+            if len(set(rs)) != len(rs):
+                raise ValueError(f"{d:%a %b %d}: an RA is listed twice")
+            after[d] = list(rs)
+        changed = sorted(d for d in inp.dates if sorted(after.get(d, [])) != sorted(before.get(d, [])))
+        uncovered = {d: inp.coverage[d] - len(after[d]) for d in inp.dates if len(after[d]) < inp.coverage[d]}
+        result = {**pub["result"], "assignments": after, "uncovered": uncovered,
+                  # the solver's explanations still hold for nights the edit didn't touch
+                  "diagnosis": [i for i in pub["result"].get("diagnosis", []) if i["date"] not in changed]}
+        problems = check_rules(inp, after)
+        new = [p for p in problems if p not in set(check_rules(inp, before))]
+        nxt = self.published(team, next_ym(ym))
+        if nxt is not None:
+            n_inp = nxt["inp"]
+            then = set(check_rules(n_inp, nxt["result"]["assignments"]))
+            n_inp.prior_assignments = after
+            new += [f"next month: {p}" for p in check_rules(n_inp, nxt["result"]["assignments"]) if p not in then]
+        return {**pub, "result": result, "ledger": month_ledger(inp, after), "problems": problems,
+                "new_problems": new, "changed": changed}
+
+    def edit_published(self, team: dict, ym: str, changes: dict[date, list[str]], by: str, note: str = "") -> dict:
+        """Save edits to a published month (for example a swap between RAs). Rules may break: the problems are
+        recorded in the edit log, not refused. Balances are recalculated from the edited calendar, and so are later
+        published months that carry forward from it. Returns the log entry."""
+        prev = self.preview_edit(team, ym, changes)
+        if not prev["changed"]:
+            raise ValueError("nothing changed")
+        before = self.published(team, ym)["result"]["assignments"]
+        entry = {
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "by": by,
+            "note": note.strip()[:300],
+            "changes": [{"night": d.isoformat(), "from": before.get(d, []), "to": prev["result"]["assignments"][d]}
+                        for d in prev["changed"]],
+            "problems": prev["new_problems"],
+        }
+        result = {k: v for k, v in prev["result"].items() if k != "assignments"}
+        result["edits"] = list(result.get("edits", [])) + [entry]
+        self._save_edit(team["id"], ym, prev["result"]["assignments"],
+                        balances_from_ledger(prev["inp"].ras, prev["ledger"]), result)
+        entry["recalculated"] = self._carry_forward(team, ym)
+        return entry
+
+    def _carry_forward(self, team: dict, ym: str) -> list[str]:
+        """After a published month changes, recalculate the balances of the published months after it that carry
+        forward from it, in order, stopping at the first that doesn't. Their calendars don't change."""
+        done = []
+        n = next_ym(ym)
+        while n in MONTHS:
+            rec = self._load_published(team["id"], n)
+            if rec is None or rec["carried_from"] != prev_ym(n):
+                break
+            prior = self._load_prior(team["id"], prev_ym(n))
+            inp = MonthInput(rec["ras"], ym_dates(n), rec["availability"], rec["coverage"],
+                             prior_balance=prior[1] if prior else {}, extra_weekend=EXTRA_WEEKEND)
+            self._save_balances(team["id"], n, balances_from_ledger(inp.ras, month_ledger(inp, rec["assignments"])))
+            done.append(n)
+            n = next_ym(n)
+        return done
 
     def published(self, team: dict, ym: str) -> dict | None:
         """A published month, shaped like a draft from run(), plus balances and published_at."""

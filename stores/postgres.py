@@ -146,6 +146,31 @@ class PostgresStore(BaseStore):
             cur.executemany(self._q(mark_sql), [(team_id, ra_id, d, v) for d, v in sorted(marks.items())])
             cur.execute(self._q(sub_sql), (team_id, ym, ra_id, source))
 
+    def _save_edit(self, team_id, ym, assignments, balances, result):
+        with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            ids = self._ra_ids(conn, team_id)
+            unknown = sorted({r for rs in assignments.values() for r in rs} - set(ids))
+            if unknown:
+                raise ValueError(f"not on the roster of {team_id}: {', '.join(unknown)}")
+            n = cur.execute(self._q("update {s}.schedules set result = %s where team_id = %s and ym = %s"),
+                            (Jsonb(encode_result(result)), team_id, ym)).rowcount
+            if n != 1:
+                raise ValueError(f"{ym} is not published for {team_id}")
+            cur.execute(self._q("delete from {s}.assignments where team_id = %s and ym = %s"), (team_id, ym))
+            cur.executemany(self._q("insert into {s}.assignments (team_id, ym, night, ra_id) values (%s, %s, %s, %s)"),
+                            [(team_id, ym, d, ids[r]) for d, rs in sorted(assignments.items()) for r in rs])
+            self._replace_balances(cur, ids, team_id, ym, balances)
+
+    def _save_balances(self, team_id, ym, balances):
+        with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            self._replace_balances(cur, self._ra_ids(conn, team_id), team_id, ym, balances)
+
+    def _replace_balances(self, cur, ids, team_id, ym, balances):
+        cur.execute(self._q("delete from {s}.balances where team_id = %s and ym = %s"), (team_id, ym))
+        cur.executemany(self._q(
+            "insert into {s}.balances (team_id, ym, ra_id, category, balance) values (%s, %s, %s, %s, %s)"),
+            [(team_id, ym, ids[r], c, round(b, 4)) for (r, c), b in sorted(balances.items())])
+
     # ---- fairness starting point -------------------------------------------------------------------------------
     def _load_start(self, team_id, ym):
         with self.pool.connection() as conn:
