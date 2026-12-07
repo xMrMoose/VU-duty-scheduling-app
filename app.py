@@ -29,8 +29,8 @@ from scheduler.explain import build_facts, write_note
 from scheduler.ledger import check_rules
 from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, LockConflict, category
 from stores import CAMPUS, DEMO_STAFF_SIZE, DEMO_TEAM, EXTRA_WEEKEND, MONTHS, make_store, month_label
-from stores.base import (FAIR_KEYS, START, academic_year, current_counts, fmt_time, prev_ym, semester_of,
-                         start_balances)
+from stores.base import (FAIR_KEYS, NEW_SEMESTER, START, academic_year, current_counts, fmt_time, prev_ym,
+                         semester_of, semester_start, start_balances)
 from ui_helpers import CSS, DAY_NAMES, POLISH_CSS, availability_html, calendar_html, ra_colors, tick
 
 STORE = make_store()
@@ -197,7 +197,7 @@ def brand_panel():
         ui.p("RAs mark the nights they can work. The optimizer builds the month, and the GRD reviews, adjusts "
              "and publishes it."),
         ui.tags.ul(ui.tags.li("No back-to-back nights, and at most 3 in a week"),
-                   ui.tags.li("Weekday and weekend nights shared evenly, carried month to month"),
+                   ui.tags.li("Weekday and weekend nights shared evenly, carried month to month and reset each semester"),
                    ui.tags.li("Every rule checked again before a change is published")),
         ui.div(*cells, class_="mini-cal", aria_hidden="true"),
         class_="auth-brand",
@@ -805,6 +805,7 @@ def server(input, output, session):
                        class_=f"status-pill {s['status']}")
         carried = s.get("carried_from")
         carry = ("starting from the counts the GRD entered" if carried == START
+                 else "a new semester, so every RA started even" if carried == NEW_SEMESTER
                  else f"fairness carried forward from {month_label(carried)}" if carried
                  else "no carry-forward, since the previous month isn't published")
         unc = sum(s["result"]["uncovered"].values())
@@ -1170,8 +1171,9 @@ def server(input, output, session):
             f"Even share this month: {share['weekday']:.2f} weekday and {share['weekend']:.2f} weekend nights per RA. "
             "To-date totals add this month to the published months before it and any starting point you entered "
             "(Fall runs August to December, Spring January to May, the year August to May). Catch-up balance = "
-            "nights counted for fairness minus fair share, summed across months: +1.00 means one night more than "
-            "even, so that RA gets fewer next."), class_="text-muted mt-2")]
+            "nights counted for fairness minus fair share, summed across the semester's months: +1.00 means one "
+            "night more than even, so that RA gets fewer next. Balances start over at 0.00 for every RA each "
+            "semester."), class_="text-muted mt-2")]
         parts.append(ui.p("Rule check: all rules pass." if not problems
                           else "Rule check problems: " + "; ".join(problems)))
         for issue in s["result"]["diagnosis"]:
@@ -1238,6 +1240,10 @@ def server(input, output, session):
         if has:
             src = (f"{month_label(ym)} starts from the nights you entered below. It replaces carry-forward"
                    + (f" from {month_label(prev)}." if prev_pub else "."))
+        elif semester_start(ym):
+            src = (f"{month_label(ym)} starts a new semester, so every RA starts even at 0.00 and balances carry "
+                   "forward month to month from here. The numbers below are the running totals for the to-date "
+                   "counts; earlier semesters don't change anyone's balance.")
         elif prev_pub:
             src = (f"{month_label(ym)} carries forward from {month_label(prev)}. The numbers below are the running "
                    "totals so far; change any and save to correct them.")
@@ -1268,11 +1274,12 @@ def server(input, output, session):
                           if STORE.published(t, ym) else None)
         return ui.div(
             ui.p(src),
-            ui.p(ui.tags.small("Weekend nights are Friday and Saturday nights (plus any the hall calendar adds). Each "
-                               "RA starts the month at their nights minus the staff average, so an RA with more "
-                               "nights than average gets fewer this month. An RA's current balance is the nights "
-                               "counted for fairness: leave it blank to use the nights they worked, or set it, for "
-                               "example to the staff average for an RA new this semester so they start even. The "
+            ui.p(ui.tags.small("Weekend nights are Friday and Saturday nights (plus any the hall calendar adds). Balances "
+                               "start over each semester: each RA starts the month at their nights this semester "
+                               "minus the staff average, so an RA with more nights than average gets fewer this "
+                               "month. An RA's current balance is the nights counted for fairness this semester: "
+                               "leave it blank to use the nights they worked this semester, or set it, for example to "
+                               "the staff average for an RA who joined partway through so they start even. The "
                                "to-date totals always show the nights really worked."), class_="text-muted"),
             published_note,
             ui.tags.table(ui.tags.thead(*head), ui.tags.tbody(*rows),
@@ -1328,8 +1335,8 @@ def server(input, output, session):
                             for r, x in counts.items())
             if untouched:
                 return carried_preview(t, ym, counts)
-        current = current_counts(counts)
-        bal = start_balances(counts)
+        current = current_counts(counts, ym)
+        bal = start_balances(counts, ym)
 
         def now(r, c):
             mark = ui.span(" set", class_="text-muted") if FAIR_KEYS[c] in counts[r] else None
@@ -1347,7 +1354,7 @@ def server(input, output, session):
         # An RA with no nights and no current balance counts as having worked nothing, which is usually a new RA
         # someone forgot to set: the optimizer would give them extra nights to catch up with the whole staff.
         zero = [r for r, x in counts.items()
-                if not any(x[c] for c in ("weekday", "weekend")) and not any(k in x for k in FAIR_KEYS.values())]
+                if not any(current[r].values()) and not any(k in x for k in FAIR_KEYS.values())]
         others = [x for r, x in current.items() if r not in zero]
         warn = None
         if zero and others and any(avg.values()):
@@ -1357,7 +1364,7 @@ def server(input, output, session):
             warn = ui.div(
                 ui.strong(f"{', '.join(zero)} {'has' if len(zero) == 1 else 'have'} 0 nights and no current "
                           "balance."),
-                " Saved like this, they count as having worked nothing this year: "
+                " Saved like this, they count as having worked nothing this semester: "
                 + "; ".join(f"{r} would start at {b(r, 'weekday')} weekday and {b(r, 'weekend')} weekend"
                             for r in zero)
                 + ", and the optimizer would give them extra nights to catch up. If they're new, set their current "
@@ -1367,7 +1374,8 @@ def server(input, output, session):
         return ui.div(
             warn,
             ui.h6("Balances these numbers give", class_="mt-3"),
-            ui.p(ui.tags.small(f"Staff average: {avg['weekday']:.2f} weekday and {avg['weekend']:.2f} weekend nights. "
+            ui.p(ui.tags.small(f"Staff average this semester: {avg['weekday']:.2f} weekday and {avg['weekend']:.2f} weekend "
+                               "nights. "
                                "Catch-up balance = current balance minus the staff average: +1.00 means one night more "
                                "than average, so that RA gets fewer this month."), class_="text-muted"),
             ui.tags.table(
@@ -1384,8 +1392,11 @@ def server(input, output, session):
         joined since starts even, at 0), or everyone even when last month isn't published."""
         inp, carried = STORE.month_input(t, ym)
         bal = inp.prior_balance
-        new = [r for r in counts if carried and (r, "weekday") not in bal]
-        if carried:
+        new = [r for r in counts if carried and carried != NEW_SEMESTER and (r, "weekday") not in bal]
+        if carried == NEW_SEMESTER:
+            src = (f"Nothing is saved here and {month_label(ym)} starts a new semester, so every RA starts even at "
+                   "0.00. These are the balances the optimizer uses.")
+        elif carried:
             src = (f"Nothing is saved here, so {month_label(ym)} starts from the balances carried forward from "
                    f"{month_label(carried)}. These are the balances the optimizer uses.")
         else:

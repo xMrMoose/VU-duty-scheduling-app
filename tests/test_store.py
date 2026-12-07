@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scheduler.model import AVAILABLE, CATEGORIES, PREFERRED, UNAVAILABLE, category  # noqa: E402
 from stores import MemoryStore, database_url  # noqa: E402
-from stores.base import EXTRA_WEEKEND, START, academic_year, semester_of, ym_dates  # noqa: E402
+from stores.base import EXTRA_WEEKEND, NEW_SEMESTER, START, academic_year, semester_of, ym_dates  # noqa: E402
 
 DEMO = "demo-hall"                 # Demo Hall Staff, the made-up staff the demo accounts use
 DB_URL = database_url()
@@ -253,8 +253,9 @@ def test_run_keeps_locks_and_blocks(store):
 
 
 def test_starting_point_from_nights_worked(store):
-    """A staff that starts using the app in January: the GRD enters nights worked so far, and January starts from
-    each RA's nights minus the staff average."""
+    """A staff that starts using the app in January: the GRD enters nights worked so far. Balances start over each
+    semester, so the fall's nights only feed the to-date totals and January starts everyone even. Later in a
+    semester, a starting point starts each RA at their nights this semester minus the staff average."""
     gc = store.team(DEMO)
     roster = store.roster(gc)                             # Ana Brooke Chris Diego Emma Finn
     assert store.counts_so_far(gc, "2027-01") == {r: {"weekday": 0, "weekend": 0} for r in roster}
@@ -266,10 +267,18 @@ def test_starting_point_from_nights_worked(store):
 
     inp, carried = store.month_input(gc, "2027-01")
     assert carried == "start"
-    avg_wd = sum(c["weekday"] for c in counts.values()) / len(counts)
-    assert inp.prior_balance["Ana", "weekday"] == pytest.approx(12 - avg_wd, abs=1e-4)
-    assert inp.prior_balance["Ana", "weekend"] == pytest.approx(7 - 37 / 6, abs=1e-4)
-    assert sum(inp.prior_balance[r, "weekend"] for r in roster) == pytest.approx(0, abs=1e-3)
+    assert all(inp.prior_balance[r, c] == 0 for r in roster for c in CATEGORIES)
+    assert store.nights_to_date(gc, "2027-01")["year"]["Ana"] == counts["Ana"]       # the fall still shows in the year
+
+    # March, with the nights worked earlier this spring: nights this semester minus the staff average.
+    spring = {r: {"weekday": 20, "weekend": 10, "sem_weekday": 3 + 2 * (i == 0), "sem_weekend": 1}
+              for i, r in enumerate(roster)}
+    store.set_start_counts(gc, "2027-03", spring)
+    mar, _ = store.month_input(gc, "2027-03")
+    avg_wd = (5 + 3 * (len(roster) - 1)) / len(roster)
+    assert mar.prior_balance[roster[0], "weekday"] == pytest.approx(5 - avg_wd, abs=1e-4)
+    assert all(mar.prior_balance[r, "weekend"] == 0 for r in roster)
+    store.set_start_counts(gc, "2027-03", None)
 
     # Publishing January carries from the starting point, and the published view starts from the same balances
     # even if the starting point is changed afterwards.
@@ -292,10 +301,11 @@ def test_starting_point_from_nights_worked(store):
     jan = d["ledger"]
     assert so_far["Ana"] == {c: counts["Ana"][c] + jan["Ana"]["count"][c] for c in CATEGORIES}
 
-    # Removing the starting point goes back to "no carry-forward" (December isn't published).
+    # Removing the starting point: January starts a new semester, so everyone starts even.
     store.set_start_counts(gc, "2027-01", None)
     assert store.start_counts(gc, "2027-01") == {}
-    assert store.month_input(gc, "2027-01")[1] is None
+    inp, carried = store.month_input(gc, "2027-01")
+    assert carried == NEW_SEMESTER and not inp.prior_balance
 
 
 def test_starting_point_overrides_carry_forward_and_is_validated(store):
@@ -467,20 +477,37 @@ def test_current_balance_set_for_a_new_ra(store):
     roster = store.roster(gc)
     new = roster[-1]
     counts = {r: {"weekday": 12, "weekend": 8} for r in roster}
-    # New this semester: worked 0 nights, counted for fairness at the staff's 12 and 8 so they start even.
+    # Joined partway through the fall: worked 0 nights, counted for fairness at the staff's 12 and 8 so they start
+    # even.
     counts[new] = {"weekday": 0, "weekend": 0, "fair_weekday": 12, "fair_weekend": 8}
-    store.set_start_counts(gc, "2027-01", counts)
+    store.set_start_counts(gc, "2026-11", counts)
     again = reopen(store)
-    assert again.start_counts(gc, "2027-01") == counts
-    inp, carried = again.month_input(gc, "2027-01")
+    assert again.start_counts(gc, "2026-11") == counts
+    inp, carried = again.month_input(gc, "2026-11")
     assert carried == START
     assert all(inp.prior_balance.get((r, c), 0) == 0 for r in roster for c in CATEGORIES)     # everyone even
-    assert new not in again.nights_to_date(gc, "2027-01")["year"]          # their totals show the nights they worked
+    assert new not in again.nights_to_date(gc, "2026-11")["year"]          # their totals show the nights they worked
     # Counted at 6 weekday nights instead: 6 below the staff, so they catch up.
     counts[new]["fair_weekday"] = 6
-    store.set_start_counts(gc, "2027-01", counts)
-    inp, _ = store.month_input(gc, "2027-01")
+    store.set_start_counts(gc, "2026-11", counts)
+    inp, _ = store.month_input(gc, "2026-11")
     assert inp.prior_balance[new, "weekday"] < 0 < inp.prior_balance[roster[0], "weekday"]
     for bad in (501, -1, True, "0", 1.5):
         with pytest.raises(ValueError):
             store.set_start_counts(gc, "2027-02", {new: {"weekday": 0, "weekend": 0, "fair_weekday": bad}})
+
+
+def test_balances_start_over_each_semester(store):
+    """January starts every RA even, whatever the fall's balances were, and carries forward within the spring."""
+    gc = store.team(DEMO)
+    for ym in ("2026-09", "2026-10", "2026-11", "2026-12"):
+        if store.published(gc, ym) is None:
+            store.publish(store.run(gc, ym))
+    dec = store.published(gc, "2026-12")
+    assert any(b for b in dec["balances"].values())                 # the fall ended uneven
+    inp, carried = store.month_input(gc, "2027-01")
+    assert carried == NEW_SEMESTER and not inp.prior_balance
+    assert inp.prior_assignments                                    # back-to-back rules still see December
+    store.publish(store.run(gc, "2027-01"))
+    assert store.month_input(gc, "2027-02")[1] == "2027-01"         # within the spring, carry-forward as usual
+    assert store.published(gc, "2027-01")["carried_from"] == NEW_SEMESTER
