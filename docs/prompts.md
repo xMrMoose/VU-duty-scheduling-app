@@ -40,9 +40,9 @@ first commit (`cd25214`, "RA duty scheduler proof of concept") and the product d
 >
 > The repo name should be VU-duty-scheduling-app
 >
-> Carls username: [GitHub username]
+> [teammate]'s username: [GitHub username]
 >
-> Colins Username: [GitHub username]
+> [teammate]'s Username: [GitHub username]
 
 ## December 6: the roadmap
 
