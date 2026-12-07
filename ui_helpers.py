@@ -6,39 +6,44 @@ from html import escape
 
 from scheduler.model import MonthInput, week_start
 
-# One colour per RA, in roster order. Tuned to sit beside Villanova navy and gold, and kept apart from the red used
+# One colour per RA, in roster order. Tuned to sit beside Villanova navy and blue, and kept apart from the red used
 # for uncovered nights.
 RA_COLORS = ["#3b6fb6", "#c98a2e", "#3f8f63", "#8b55a6", "#2b8c8c", "#c45a82", "#a8643f", "#64748b"]
 DAY_NAMES = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 
 CSS = """
-/* Villanova navy (Pantone 281, #002664) and metallic gold (Pantone 871, #847248) on a neutral ramp with a faint navy
-   tint. Instrument Sans for the interface, Newsreader for the one large headline on the sign-in page. No university
-   logos. The duty calendar carries the colour (one per RA); everything around it stays quiet. */
-:root { --nova:#002664; --nova-dark:#001a45; --gold:#847248; --gold-ink:#6b5c39; --gold-soft:#c9b98f;
-        --bg:#f5f7fa; --surface:#ffffff; --raised:#eef1f5; --sunk:#f8fafc;
-        --ink:#111827; --ink-2:#4b5565; --muted:#6b7487;
-        --line:rgba(17,24,39,.09); --line-strong:rgba(17,24,39,.16);
-        --wkend:#f4f7fc; --ok:#16a34a; --warn:#b7791f; --bad:#dc2626;
-        --sans:'Instrument Sans',system-ui,-apple-system,'Segoe UI',sans-serif; --serif:'Newsreader',Georgia,serif;
-        --bs-primary:#002664; --bs-link-color:#002664; --bs-link-hover-color:#001a45; --bs-body-color:#111827;
-        --bs-font-sans-serif:var(--sans); --bs-body-font-family:var(--sans); --bs-border-color:rgba(17,24,39,.09); }
+/* After the Villanova Residence Life pages: navy (#003366) header bars, a brighter action blue (#2773BE), plain grey
+   neutrals and a grey band behind groups of buttons. Montserrat (a free stand-in for the university's Gotham) in
+   capitals for the brand, headings and buttons; Instrument Sans (close to their Helvetica) for everything you read.
+   No university logos. The duty calendar carries the colour (one per RA); everything around it stays quiet. */
+:root { --nova:#003366; --nova-dark:#002447; --accent:#2773be; --accent-dark:#1d5c99; --accent-soft:#a1b9ed;
+        --bg:#f4f4f4; --surface:#ffffff; --raised:#ececec; --sunk:#f7f7f7; --band:#e6e6e6;
+        --ink:#333333; --ink-2:#555555; --muted:#6b6b6b;
+        --line:rgba(0,0,0,.10); --line-strong:rgba(0,0,0,.20);
+        --wkend:#f0f4fa; --ok:#16a34a; --warn:#b7791f; --bad:#dc2626;
+        --sans:'Instrument Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+        --display:'Montserrat','Instrument Sans',system-ui,sans-serif;
+        --bs-primary:#003366; --bs-link-color:#2773be; --bs-link-hover-color:#003366; --bs-body-color:#333333;
+        --bs-font-sans-serif:var(--sans); --bs-body-font-family:var(--sans); --bs-border-color:rgba(0,0,0,.10); }
 body { font-family:var(--sans); font-size:15px; line-height:1.5; background:var(--bg); color:var(--ink);
        -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
 b, strong { font-weight:600; }
 small, .small { font-size:.8125rem; }
 .text-muted { color:var(--muted) !important; }
-.navbar { background-color:var(--nova) !important; border-bottom:2px solid var(--gold-soft); }
-.navbar .navbar-brand { color:#fff !important; font-family:var(--sans); font-weight:600; font-size:17px;
-                        letter-spacing:0; display:flex; align-items:center; gap:10px; }
-/* the mark: the same short tick that marks each RA on the calendar, in gold */
-.navbar .navbar-brand::before { content:""; width:4px; height:18px; border-radius:2px; background:var(--gold-soft); }
-h6, .h6 { font-family:var(--sans); font-size:14px; font-weight:600; color:var(--ink); margin-bottom:8px; }
+.navbar { background-color:var(--nova) !important; border-bottom:1px solid rgba(255,255,255,.22); }
+.navbar .navbar-brand { color:#fff !important; font-family:var(--display); font-weight:500; font-size:17px;
+                        letter-spacing:.08em; text-transform:uppercase; display:flex; align-items:center; gap:12px; }
+/* the mark: the same short tick that marks each RA on the calendar, in periwinkle */
+.navbar .navbar-brand::before { content:""; width:4px; height:20px; border-radius:2px; background:var(--accent-soft); }
+/* headings in the university's manner: capitals, a little tracking, navy */
+h6, .h6 { font-family:var(--display); font-size:12px; font-weight:600; letter-spacing:.07em; text-transform:uppercase;
+          color:var(--nova); margin-bottom:8px; }
 h6.mt-2, h6.mt-3 { margin-top:24px !important; }
-.card-header { font-family:var(--sans); font-size:15px; font-weight:600; color:var(--ink); }
+.card-header { font-family:var(--display); font-size:13px; font-weight:600; letter-spacing:.07em;
+               text-transform:uppercase; color:var(--nova); }
 .card-header .nav-link, .nav-underline .nav-link { font-family:var(--sans); font-size:14px; font-weight:500;
-                                                   color:var(--ink-2); }
-.nav-underline .nav-link.active, .nav-underline .nav-link:hover { color:var(--ink); border-bottom-color:var(--gold); }
+                                                   letter-spacing:0; text-transform:none; color:var(--ink-2); }
+.nav-underline .nav-link.active, .nav-underline .nav-link:hover { color:var(--nova); border-bottom-color:var(--accent); }
 .bslib-sidebar-layout > .sidebar { background:var(--surface); }
 .app-footer { font-size:12px; color:var(--muted); text-align:center; padding:12px 0 16px; }
 .tick { display:inline-block; flex:none; width:3px; height:14px; border-radius:2px; background:var(--c, #64748b);
@@ -46,7 +51,7 @@ h6.mt-2, h6.mt-3 { margin-top:24px !important; }
 
 /* the month */
 .cal { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; background:var(--surface);
-       border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+       border:1px solid var(--line); border-radius:6px; overflow:hidden; }
 .cal th { background:var(--sunk); color:var(--muted); font-size:12px; font-weight:500; text-align:left;
           padding:8px 12px; border-bottom:1px solid var(--line); }
 .cal td { vertical-align:top; height:88px; padding:8px; background:var(--surface);
@@ -61,7 +66,7 @@ h6.mt-2, h6.mt-3 { margin-top:24px !important; }
 .cal .need { font-size:11px; font-weight:400; color:var(--muted); }
 .chip { --c:#64748b; display:block; margin-top:4px; padding:2px 8px; font-size:13px; font-weight:500; line-height:20px;
         color:var(--ink); background:color-mix(in srgb, var(--c) 11%, #fff); border-left:3px solid var(--c);
-        border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+        border-radius:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
         transition:background-color 150ms ease; }
 .chip.miss { --c:var(--bad); color:#b42318; }
 .chip.locked { background:#fff; box-shadow:inset 0 0 0 1px var(--nova); }
@@ -69,11 +74,11 @@ h6.mt-2, h6.mt-3 { margin-top:24px !important; }
 .chip.blocked { --c:#c3c8d0; background:transparent; color:var(--muted); font-weight:400; text-decoration:line-through; }
 .cal.edit .chip[data-ra] { cursor:pointer; }
 .cal.pick td[data-date] { cursor:pointer; transition:box-shadow 150ms ease; }
-.cal td.changed { background:#fdf8ec; box-shadow:inset 0 0 0 2px var(--gold); }
+.cal td.changed { background:#eef4fb; box-shadow:inset 0 0 0 2px var(--accent); }
 @media (hover:hover) and (pointer:fine) {
   .cal.edit .chip[data-ra]:hover { background:color-mix(in srgb, var(--c) 20%, #fff); }
   .cal.edit .chip.blocked[data-ra]:hover { background:var(--raised); }
-  .cal.pick td[data-date]:hover { box-shadow:inset 0 0 0 2px var(--gold-soft); }
+  .cal.pick td[data-date]:hover { box-shadow:inset 0 0 0 2px var(--accent-soft); }
 }
 .cal .chip[tabindex]:focus-visible, .cal td[tabindex]:focus-visible { outline:2px solid var(--nova); outline-offset:-2px; }
 .brk-label { font-size:12px; margin-top:8px; line-height:16px; }
@@ -86,7 +91,7 @@ h6.mt-2, h6.mt-3 { margin-top:24px !important; }
 
 /* every RA's marks (GRD view) */
 .avail { border-collapse:separate; border-spacing:0; font-size:12px; font-variant-numeric:tabular-nums;
-         border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+         border:1px solid var(--line); border-radius:6px; overflow:hidden; }
 .avail th, .avail td { border-right:1px solid var(--line); border-bottom:1px solid var(--line); padding:4px;
                        text-align:center; min-width:24px; }
 .avail th { font-weight:500; color:var(--muted); background:var(--sunk); }
@@ -108,18 +113,29 @@ POLISH_CSS = """
 /* ---- Surfaces, controls and motion ----
    Motion: transform and opacity only, one ease-out curve, hover motion only on devices that hover, under 300 ms
    except while the app is busy, nothing tied to scrolling, gentler under reduced motion. */
-:root { --ease-out:cubic-bezier(0.22, 1, 0.36, 1); --r-sm:6px; --r-ctl:8px; --r-md:12px; --r-lg:16px;
-        --shadow-1:0 1px 2px rgba(17,24,39,.05);
-        --shadow-2:0 8px 24px rgba(17,24,39,.07), 0 1px 2px rgba(17,24,39,.04);
-        --ring:0 0 0 3px rgba(0,38,100,.16); }
+:root { --ease-out:cubic-bezier(0.22, 1, 0.36, 1); --r-sm:4px; --r-ctl:4px; --r-md:6px; --r-lg:8px;
+        --shadow-1:0 1px 2px rgba(0,0,0,.05);
+        --shadow-2:0 8px 24px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04);
+        --ring:0 0 0 3px rgba(39,115,190,.28); }
 
 /* app bar: 56 tall, stays at the top */
-.app-bar { position:sticky; top:0; z-index:1030; min-height:56px; box-shadow:0 1px 0 rgba(0,0,0,.04), 0 4px 16px rgba(0,26,69,.10); }
+.app-bar { position:sticky; top:0; z-index:1030; min-height:64px; }
+
+/* the second navy bar, like the section bar on the university's pages: the GRD's top-level tabs in white */
+#grd_nav { background:var(--nova); margin:-16px -12px 24px; padding:0 20px; gap:8px; }
+#grd_nav .nav-link { color:rgba(255,255,255,.78); font-family:var(--display); font-size:13px; font-weight:600;
+                     letter-spacing:.06em; text-transform:uppercase; padding:14px 8px 11px; border-bottom-width:3px; }
+#grd_nav .nav-link.active, #grd_nav .nav-link:hover { color:#fff; border-bottom-color:var(--accent-soft); }
+#grd_nav .nav-link:focus-visible { outline:2px solid #fff; outline-offset:-4px; box-shadow:none; }
+
+/* a grey band behind a group of buttons, like the link strip on the university's pages */
+.action-band { background:var(--band); border-radius:var(--r-md); padding:12px; }
 .app-bar .who { display:flex; align-items:center; gap:8px; font-size:14px; color:#fff; }
 .app-bar .who-name { font-weight:500; }
 .app-bar .who-role { font-size:11px; font-weight:500; padding:1px 6px; border-radius:4px; color:rgba(255,255,255,.8);
                      background:rgba(255,255,255,.12); }
-.app-bar .who a { margin-left:8px; text-decoration:none; font-size:13px; font-weight:500; color:#fff; padding:4px 12px;
+.app-bar .who a { margin-left:8px; text-decoration:none; font-family:var(--display); font-size:11.5px; font-weight:600;
+                  letter-spacing:.06em; text-transform:uppercase; color:#fff; padding:6px 12px;
                   border:1px solid rgba(255,255,255,.24); border-radius:var(--r-sm);
                   transition:background-color 150ms ease, border-color 150ms ease; }
 @media (hover:hover) and (pointer:fine) {
@@ -137,24 +153,23 @@ POLISH_CSS = """
                     padding:12px !important; }
 .bg-light.rounded small { line-height:20px; }
 
-/* buttons: one filled (navy) action per view; the rest sit on white with a hairline */
-.btn { font-family:var(--sans); font-size:14px; font-weight:500; letter-spacing:0; border-radius:var(--r-ctl);
-       padding:7px 16px; transition:background-color 150ms ease, border-color 150ms ease, color 150ms ease,
-       transform 120ms var(--ease-out); }
-.btn-sm { font-size:13px; padding:4px 12px; border-radius:var(--r-sm); }
+/* buttons: capitals in Montserrat, navy filled for the main action, blue filled to publish, navy outline for the rest */
+.btn { font-family:var(--display); font-size:12.5px; font-weight:600; letter-spacing:.05em; text-transform:uppercase;
+       border-radius:var(--r-ctl); padding:8px 16px;
+       transition:background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms var(--ease-out); }
+.btn-sm { font-size:11.5px; padding:5px 12px; border-radius:var(--r-sm); }
 .btn:active { transform:scale(.97); }
 .btn:focus-visible { box-shadow:var(--ring); outline:0; }
-.btn-primary { background:var(--nova); border-color:var(--nova); color:#fff;
-               box-shadow:inset 0 1px 0 rgba(255,255,255,.10); }
+.btn-primary { background:var(--nova); border-color:var(--nova); color:#fff; }
 .btn-primary:hover, .btn-primary:focus { background:var(--nova-dark); border-color:var(--nova-dark); color:#fff; }
 .btn-outline-primary, .btn-outline-secondary, .btn-default:not(.btn-primary):not(.btn-success):not(.btn-outline-danger) {
-  background:var(--surface); color:var(--ink); border-color:var(--line-strong); }
+  background:var(--surface); color:var(--nova); border-color:rgba(0,51,102,.45); }
 .btn-outline-primary:hover, .btn-outline-secondary:hover,
 .btn-default:not(.btn-primary):not(.btn-success):not(.btn-outline-danger):hover {
-  background:var(--raised); color:var(--ink); border-color:var(--line-strong); }
-/* Publish and Save changes: the commit actions, a gold edge instead of a second filled button */
-.btn-success { background:var(--surface); color:var(--gold-ink); border-color:var(--gold); }
-.btn-success:hover, .btn-success:focus { background:#f8f4ea; color:var(--gold-ink); border-color:var(--gold); }
+  background:#eef3f9; color:var(--nova); border-color:var(--nova); }
+/* Publish and Save changes: the commit actions, in the brighter blue the university uses for its main links */
+.btn-success { background:var(--accent); color:#fff; border-color:var(--accent); }
+.btn-success:hover, .btn-success:focus { background:var(--accent-dark); color:#fff; border-color:var(--accent-dark); }
 .btn-outline-danger { background:var(--surface); color:#b42318; border-color:rgba(180,35,24,.35); }
 .btn-outline-danger:hover { background:#fdf2f1; color:#b42318; border-color:rgba(180,35,24,.5); }
 .btn-link { font-weight:500; }
@@ -162,7 +177,7 @@ POLISH_CSS = """
 /* fields: 36 tall, labels 13 */
 .form-control, .form-select { font-size:14px; min-height:36px; border-radius:var(--r-ctl); border-color:var(--line-strong);
   color:var(--ink); transition:border-color 150ms ease, box-shadow 150ms ease; }
-.form-control:focus, .form-select:focus { border-color:var(--nova); box-shadow:var(--ring); }
+.form-control:focus, .form-select:focus { border-color:var(--accent); box-shadow:var(--ring); }
 .form-label, .control-label { font-size:13px; font-weight:500; color:var(--ink-2); margin-bottom:4px; }
 .form-group, .shiny-input-container:not(.shiny-input-container-inline) { margin-bottom:16px; }
 /* bslib already spaces the children of sidebars and card bodies (16); fields there drop their own margin, and a
@@ -192,7 +207,8 @@ POLISH_CSS = """
 .modal-content { border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:0 24px 48px rgba(17,24,39,.18); }
 .modal-header, .modal-footer { border-color:var(--line); padding:16px 20px; }
 .modal-body { padding:20px; color:var(--ink-2); }
-.modal-title { font-family:var(--sans); font-size:17px; font-weight:600; color:var(--ink); }
+.modal-title { font-family:var(--display); font-size:15px; font-weight:600; letter-spacing:.06em;
+               text-transform:uppercase; color:var(--nova); }
 .modal-footer .btn { white-space:nowrap; padding:7px 16px; }
 .modal-footer > div { flex-wrap:wrap; justify-content:flex-end; }
 
@@ -225,7 +241,7 @@ POLISH_CSS = """
 .sub-list li:last-child { border-bottom:0; }
 .sub-list .name { display:flex; align-items:center; color:var(--ink); }
 .sub-list .state { margin-left:auto; color:var(--muted); text-align:right; }
-.sub-head { font-size:13px; font-weight:600; color:var(--ink); }
+.sub-head { font-size:13px; font-weight:600; color:var(--nova); }
 
 /* busy: the button that started the work spins and names it; the area it fills dims under a soft shimmer */
 .btn.is-busy { position:relative; pointer-events:none; color:transparent !important; --busy-ink:var(--ink); }
@@ -244,15 +260,19 @@ POLISH_CSS = """
 
 /* sign-in, join and reset pages: a navy panel beside the form */
 .auth-split { display:grid; grid-template-columns:1.1fr 1fr; max-width:1040px; margin:32px auto 8px;
-  background:var(--surface); border:1px solid var(--line); border-radius:20px; overflow:hidden; box-shadow:var(--shadow-2); }
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); overflow:hidden;
+  box-shadow:var(--shadow-2); }
 .auth-brand { position:relative; color:#fff; padding:48px 48px 40px; display:flex; flex-direction:column; gap:20px;
   background:var(--nova); }
-.auth-brand h1 { font-family:var(--serif); font-weight:400; font-size:44px; line-height:1.05; letter-spacing:-.02em;
-                 margin:0; max-width:12ch; }
+/* the headline sits on a block of the brighter blue, the way the university sets its section titles */
+.auth-brand h1 { font-family:var(--display); font-weight:500; font-size:34px; line-height:1.35; letter-spacing:.03em;
+                 text-transform:uppercase; margin:0; max-width:14ch; }
+.auth-brand h1 span { background:var(--accent); padding:2px 12px; box-decoration-break:clone;
+                      -webkit-box-decoration-break:clone; }
 .auth-brand p { font-size:16px; color:rgba(255,255,255,.78); margin:0; max-width:34ch; line-height:1.6; }
 .auth-brand ul { list-style:none; padding:0; margin:0; display:grid; gap:8px; font-size:14px; color:rgba(255,255,255,.88); }
 .auth-brand li { display:flex; gap:12px; align-items:baseline; }
-.auth-brand li::before { content:""; flex:none; width:3px; height:12px; border-radius:2px; background:var(--gold-soft);
+.auth-brand li::before { content:""; flex:none; width:3px; height:12px; border-radius:2px; background:var(--accent-soft);
   transform:translateY(1px); }
 .auth-form { padding:48px; display:flex; align-items:center; }
 .auth-form .auth-card { margin:0; max-width:none; width:100%; border:0; box-shadow:none; background:transparent; }
@@ -261,16 +281,17 @@ POLISH_CSS = """
 .auth-form .shiny-html-output:not(:empty) { margin-top:12px; }
 .auth-form .card-body > .d-flex { flex-wrap:wrap; }
 .auth-form hr { margin:20px 0 12px; border-color:var(--line); opacity:1; }
-.auth-form h4 { font-family:var(--sans); font-size:22px; font-weight:600; color:var(--ink); margin-bottom:16px; }
+.auth-form h4 { font-family:var(--display); font-size:20px; font-weight:500; letter-spacing:.06em;
+                text-transform:uppercase; color:var(--nova); margin-bottom:16px; }
 .mini-cal { margin-top:auto; display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; padding:12px;
   background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.10); border-radius:var(--r-md); }
 .mini-cal .dn { font-size:11px; color:rgba(255,255,255,.5); text-align:center; padding-bottom:4px; }
 .mini-cal .mc { height:32px; border-radius:6px; background:rgba(255,255,255,.06); padding:4px; display:flex;
   flex-direction:column; gap:4px; }
 .mini-cal .mc.we { background:rgba(255,255,255,.11); }
-.mini-cal .bar { height:4px; border-radius:2px; background:var(--gold-soft);
+.mini-cal .bar { height:4px; border-radius:2px; background:var(--accent-soft);
   animation:chip-in 260ms var(--ease-out) both; animation-delay:calc(var(--i) * 40ms + 150ms); }
-.mini-cal .bar.b2 { background:#8fb3e8; }
+.mini-cal .bar.b2 { background:#4d8fd6; }
 .mini-cal .bar.b3 { background:#fff; opacity:.85; }
 @keyframes chip-in { from { opacity:0; transform:scaleX(.6); } to { transform:none; } }
 @media (max-width: 640px) {
@@ -281,7 +302,7 @@ POLISH_CSS = """
 @media (max-width: 860px) {
   .auth-split { grid-template-columns:1fr; margin:12px; }
   .auth-brand { padding:32px 24px; }
-  .auth-brand h1 { font-size:36px; }
+  .auth-brand h1 { font-size:28px; }
   .mini-cal, .auth-brand ul { display:none; }
   .auth-form { padding:32px 24px; }
 }

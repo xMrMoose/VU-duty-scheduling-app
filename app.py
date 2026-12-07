@@ -56,9 +56,9 @@ if LOCAL_MODE:                          # demo accounts that exist only in this 
     LOCAL_USERS = {"grd": _gid, "ra": _rid, "admin": _aid}
 
 FONTS = ("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600"
-         "&family=Newsreader:opsz,wght@6..72,400&display=swap")
+         "&family=Montserrat:wght@500;600&display=swap")
 APP_CSS = """
-.app-bar { display:flex; justify-content:space-between; align-items:center; margin:0 -12px 16px; padding:8px 24px; }
+.app-bar { display:flex; justify-content:space-between; align-items:center; margin:0 -12px 16px; padding:10px 24px; }
 .app-bar .who { margin-left:auto; }
 .auth-card { max-width:460px; margin:32px auto; }
 .link-box { display:flex; gap:8px; }
@@ -164,7 +164,7 @@ def auth_page(card):
 
 
 def brand_panel():
-    # A decorative month: four weeks, a gold or blue bar for each RA on duty (two on Friday and Saturday nights).
+    # A decorative month: four weeks, a blue or white bar for each RA on duty (two on Friday and Saturday nights).
     cells = [ui.div(d, class_="dn") for d in ("S", "M", "T", "W", "T", "F", "S")]
     i = 0
     for week in range(4):
@@ -177,7 +177,7 @@ def brand_panel():
                 i += 1
             cells.append(ui.div(*bars, class_="mc we" if weekend else "mc"))
     return ui.div(
-        ui.h1("Duty calendars, built fairly."),
+        ui.h1(ui.span("Duty calendars, built fairly")),
         ui.p("RAs mark the nights they can work. The optimizer builds the month, and the GRD reviews, adjusts "
              "and publishes it."),
         ui.tags.ul(ui.tags.li("No back-to-back nights, and at most 3 in a week"),
@@ -265,7 +265,7 @@ def grd_ui(w):
             ui.input_action_button("explain", "Write AI summary", class_="btn-outline-secondary",
                                    data_busy_label="Writing summary…", data_busy_target="#note"),
             ui.input_action_button("publish", "Publish", class_="btn-success"),
-            class_="d-flex flex-wrap gap-2 mb-2",
+            class_="d-flex flex-wrap gap-2 mb-3 action-band",
         ),
         ui.output_ui("status"),
         ui.navset_card_underline(
