@@ -828,7 +828,60 @@ def server(input, output, session):
         edited = f", edited {n_edits} time{'s' if n_edits != 1 else ''}" if n_edits else ""
         unsaved = (ui.span(f" Unsaved changes on {len(s['changed'])} night{'s' if len(s['changed']) != 1 else ''}.",
                            class_="text-danger fw-semibold") if s.get("editing") else None)
-        return ui.p(pill, f" {month_label(input.month())}: {cover}, {carry}{edited}.", stale, unsaved)
+        delete = (ui.tags.button("Delete published calendar", type="button",
+                                 class_="btn btn-sm btn-link text-danger p-0 ms-2 align-baseline",
+                                 onclick="Shiny.setInputValue('unpublish_ask', Date.now(), {priority: 'event'})")
+                  if s["status"] == "published" else None)
+        return ui.p(pill, f" {month_label(input.month())}: {cover}, {carry}{edited}.", stale, unsaved, delete)
+
+    @reactive.effect
+    @reactive.event(input.unpublish_ask)
+    def _ask_unpublish():
+        if not grd_may_act():
+            return
+        t, ym = team(), input.month()
+        if STORE.published(t, ym) is None:
+            return
+        m = month_label(ym)
+        ui.modal_show(ui.modal(
+            ui.div(ui.strong(f"This deletes the published {m} calendar for {t['name']}. It can't be undone."),
+                   class_="alert alert-danger py-2"),
+            ui.tags.ul(
+                ui.tags.li(f"Your RAs will no longer see {m}'s calendar, and its edit history is deleted."),
+                ui.tags.li(f"The fairness balances from {m} are deleted, so the next month can't carry forward "
+                           f"from {m} until you publish it again."),
+                ui.tags.li("Availability your RAs submitted stays, so you can run the optimizer and publish again."),
+            ),
+            ui.input_text("unpublish_text", "Type DELETE to confirm", width="100%"),
+            title=f"Delete the published {m} calendar?", easy_close=True, footer=ui.div(
+                ui.modal_button("Cancel"),
+                ui.input_action_button("unpublish_btn", f"Delete {m} calendar", class_="btn-danger"),
+                class_="d-flex gap-2")))
+
+    @reactive.effect
+    @reactive.event(input.unpublish_btn)
+    def _unpublish():
+        if not grd_may_act():
+            return
+        if (input.unpublish_text() or "").strip().upper() != "DELETE":
+            fail("Type DELETE in the box to confirm.")
+            return
+        t, ym = team(), input.month()
+        try:
+            STORE.unpublish(t, ym)
+        except ValueError as e:
+            fail(str(e))
+            return
+        except Exception:
+            fail("That didn't work, nothing was deleted. Try again in a minute.")
+            return
+        ui.modal_remove()
+        draft.set(None)
+        ai_note.set(None)
+        edits.set({k: v for k, v in edits().items() if k != key()})
+        bump()
+        ui.notification_show(f"Deleted the published {month_label(ym)} calendar. Run optimization to build it again.",
+                             type="message")
 
     @render.ui
     def calendar():

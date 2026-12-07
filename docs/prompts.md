@@ -366,3 +366,14 @@ What happened in this test is written up in [live_test_2026-12-07.md](live_test_
 
 **81.** (5:53 pm)
 > got it, we are going to change this and other stuff, I got clarify on how new semesters work with new RAs. New RAs will just take over the numbers of the old RA they are replacing, so we are going to be using academic calencadar year to date numbers for all RAs in optimizing to ensure that everyone is close to even within the month and Year to Date numbers, so we are not going to have to add in a new RA enitrely and then manually edit their YTD numebsr to play catch up, they just take over another persons numbers. As a result we should have two different buttons accesible to GRDs and the admin for RAs, one remove from roster completely gets rid fo the RAs account, the other button should be a button that allows the GRD/Admin to essentially reset the login for a person, but reset their duty balance, pressing this button should reuire the GRD to select the name of the person they are taking over and then enter the new RAs name this then proudes the link to send to the new RA and they select their name again and they create a new email and password of their own but still take over the old RAs balances
+
+**82.** (6:08 pm)
+> yes apply the update, then commit and push
+
+## December 7: deleting a published calendar
+
+**83.** (6:10 pm)
+> We should also make it so that the Admin/GRD can reset a months published duty calendar, so for example december for GC is published but the admin/GRD should be able to press a button to delete/reset the published calendar, this action should come with an extra warning
+
+**84.** (6:19 pm)
+> commit and push, one thing to clarify does the app allow staffs to start mid year and manually enter balances for RAs without an actualy published calendar of months prior

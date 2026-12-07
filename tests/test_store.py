@@ -521,3 +521,20 @@ def test_balances_carry_forward_across_the_academic_year(store):
     assert carried == "2026-12"                                     # the fall carries into the spring
     dec = store.published(gc, "2026-12")
     assert inp.prior_balance == pytest.approx(dec["balances"], abs=1e-4)
+
+
+def test_deleting_a_published_month(store):
+    gc = store.team(DEMO)
+    for ym in ("2026-09", "2026-10", "2026-11"):
+        if store.published(gc, ym) is None:
+            store.publish(store.run(gc, ym))
+    with pytest.raises(ValueError):
+        store.unpublish(gc, "2026-10")                  # November is published and builds on October
+    store.unpublish(gc, "2026-11")
+    again = reopen(store)
+    assert again.published(gc, "2026-11") is None
+    assert again.month_input(gc, "2026-11")[1] == "2026-10"         # it can be run again, from October's balances
+    with pytest.raises(ValueError):
+        again.unpublish(gc, "2026-11")                  # already gone
+    again.publish(again.run(gc, "2026-11"))
+    assert again.published(gc, "2026-11") is not None

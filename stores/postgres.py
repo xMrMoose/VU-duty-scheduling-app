@@ -161,6 +161,10 @@ class PostgresStore(BaseStore):
                             [(team_id, ym, d, ids[r]) for d, rs in sorted(assignments.items()) for r in rs])
             self._replace_balances(cur, ids, team_id, ym, balances)
 
+    def _delete_published(self, team_id, ym):
+        with self.pool.connection() as conn:          # its assignments and balances go with it (on delete cascade)
+            conn.execute(self._q("delete from {s}.schedules where team_id = %s and ym = %s"), (team_id, ym))
+
     def _save_balances(self, team_id, ym, balances):
         with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             self._replace_balances(cur, self._ra_ids(conn, team_id), team_id, ym, balances)

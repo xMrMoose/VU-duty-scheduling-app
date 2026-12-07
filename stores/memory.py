@@ -72,6 +72,9 @@ class MemoryStore(BaseStore):
         rec = self._published[team_id, ym]
         rec.update(assignments=copy.deepcopy(assignments), balances=dict(balances), result=copy.deepcopy(result))
 
+    def _delete_published(self, team_id, ym):
+        self._published.pop((team_id, ym), None)
+
     def _save_balances(self, team_id, ym, balances):
         self._published[team_id, ym]["balances"] = dict(balances)
 

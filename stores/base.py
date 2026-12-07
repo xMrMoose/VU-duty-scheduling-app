@@ -213,6 +213,10 @@ class BaseStore:
         else, including when it was first published, stays."""
         raise NotImplementedError
 
+    def _delete_published(self, team_id: str, ym: str) -> None:
+        """Remove a published month with its assignments and balances."""
+        raise NotImplementedError
+
     def _save_balances(self, team_id: str, ym: str, balances: dict[tuple[str, str], float]) -> None:
         """Replace a published month's end-of-month balances (when an earlier month changed)."""
         raise NotImplementedError
@@ -590,6 +594,18 @@ class BaseStore:
             "carried_from": draft.get("carried_from"),
         })
         return self._carry_forward(self.team(team_id), ym)
+
+    def unpublish(self, team: dict, ym: str) -> None:
+        """Delete a published month: its calendar, edit history and balances. Availability, submissions and starting
+        points stay, so the month can be run and published again. Refused while the next month is published, because
+        it carries forward from this one and checks back-to-back nights against it."""
+        if self._load_published(team["id"], ym) is None:
+            raise ValueError(f"{month_label(ym)} isn't published.")
+        nxt = next_ym(ym)
+        if self._load_published(team["id"], nxt) is not None:
+            raise ValueError(f"{month_label(nxt)} is published and builds on {month_label(ym)}. Delete "
+                             f"{month_label(nxt)}'s calendar first.")
+        self._delete_published(team["id"], ym)
 
     # ---- edits after publishing --------------------------------------------------------------------------------
     def preview_edit(self, team: dict, ym: str, changes: dict[date, list[str]]) -> dict:
