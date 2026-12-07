@@ -269,23 +269,32 @@ POLISH_CSS = """
   animation:shimmer 1.1s linear infinite; }
 @keyframes shimmer { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
 
-/* sign-in, join and reset pages: a navy panel beside the form */
-.auth-split { display:grid; grid-template-columns:1.1fr 1fr; max-width:1040px; margin:32px auto 8px;
-  background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); overflow:hidden;
-  box-shadow:var(--shadow-2); }
-.auth-brand { position:relative; color:#fff; padding:48px 48px 40px; display:flex; flex-direction:column; gap:20px;
-  background:var(--nova); }
-/* the headline sits on a block of the brighter blue, the way the university sets its section titles */
-.auth-brand h1 { font-family:var(--display); font-weight:500; font-size:34px; line-height:1.35; letter-spacing:.03em;
-                 text-transform:uppercase; margin:0; max-width:14ch; }
-.auth-brand h1 span { background:var(--accent); padding:2px 12px; box-decoration-break:clone;
-                      -webkit-box-decoration-break:clone; }
-.auth-brand p { font-size:16px; color:rgba(255,255,255,.78); margin:0; max-width:34ch; line-height:1.6; }
+/* sign-in, join and reset pages: the campus under a navy tint, the way the university sets photos behind its
+   sections (the photo in greys, navy over it), with the words on the photo and the form on a white card.
+   Photo: "Villanova University A panoramic shot" by Alertjean, CC BY 3.0, via Wikimedia Commons; resized, greyed
+   and tinted here. */
+.auth-scene { position:relative; isolation:isolate; overflow:hidden; margin:-16px -12px 0; padding:56px 24px 64px;
+  min-height:calc(100vh - 64px - 44px); display:flex; align-items:center; }
+.auth-scene::before { content:""; position:absolute; inset:0; z-index:-2;
+  background:url("campus.jpg") center 45% / cover no-repeat; filter:grayscale(1) contrast(1.1) brightness(1.08);
+  animation:scene-in 1400ms var(--ease-out) both; }
+.auth-scene::after { content:""; position:absolute; inset:0; z-index:-1;
+  background:linear-gradient(180deg, rgba(0,51,102,.66) 0%, rgba(0,44,88,.74) 55%, rgba(0,36,71,.86) 100%); }
+/* the one moment on load: the photo settles from a touch closer */
+@keyframes scene-in { from { transform:scale(1.04); } to { transform:none; } }
+.auth-split { display:grid; grid-template-columns:1.1fr 1fr; gap:56px; align-items:center; width:100%;
+  max-width:1040px; margin:0 auto; }
+.auth-brand { position:relative; color:#fff; padding:0 8px; display:flex; flex-direction:column; gap:20px; }
+/* white capitals straight on the photo, the way the university sets its section titles over pictures */
+.auth-brand h1 { font-family:var(--display); font-weight:500; font-size:40px; line-height:1.15; letter-spacing:.04em;
+                 text-transform:uppercase; margin:0; max-width:14ch; text-shadow:0 2px 16px rgba(0,20,45,.35); }
+.auth-brand p { font-size:16px; color:rgba(255,255,255,.86); margin:0; max-width:36ch; line-height:1.6; }
 .auth-brand ul { list-style:none; padding:0; margin:0; display:grid; gap:8px; font-size:14px; color:rgba(255,255,255,.88); }
 .auth-brand li { display:flex; gap:12px; align-items:baseline; }
 .auth-brand li::before { content:""; flex:none; width:3px; height:12px; border-radius:2px; background:var(--accent-soft);
   transform:translateY(1px); }
-.auth-form { padding:48px; display:flex; align-items:center; }
+.auth-form { padding:40px; display:flex; align-items:center; background:var(--surface); border-radius:var(--r-lg);
+  box-shadow:0 24px 56px rgba(0,20,45,.35), 0 2px 6px rgba(0,20,45,.18); }
 .auth-form .auth-card { margin:0; max-width:none; width:100%; border:0; box-shadow:none; background:transparent; }
 .auth-form .auth-card .card-body { padding:0; gap:0; }
 .auth-form .card-body > .btn { margin-top:4px; min-height:40px; }
@@ -294,8 +303,9 @@ POLISH_CSS = """
 .auth-form hr { margin:20px 0 12px; border-color:var(--line); opacity:1; }
 .auth-form h4 { font-family:var(--display); font-size:20px; font-weight:500; letter-spacing:.06em;
                 text-transform:uppercase; color:var(--nova); margin-bottom:16px; }
-.mini-cal { margin-top:auto; display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; padding:12px;
-  background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.10); border-radius:var(--r-md); }
+.mini-cal { margin-top:8px; display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; padding:12px;
+  background:rgba(0,36,71,.45); border:1px solid rgba(255,255,255,.14); border-radius:var(--r-md);
+  backdrop-filter:blur(2px); }
 .mini-cal .dn { font-size:11px; color:rgba(255,255,255,.5); text-align:center; padding-bottom:4px; }
 .mini-cal .mc { height:32px; border-radius:6px; background:rgba(255,255,255,.06); padding:4px; display:flex;
   flex-direction:column; gap:4px; }
@@ -311,14 +321,16 @@ POLISH_CSS = """
   .cal { min-width:620px; }
 }
 @media (max-width: 860px) {
-  .auth-split { grid-template-columns:1fr; margin:12px; }
-  .auth-brand { padding:32px 24px; }
-  .auth-brand h1 { font-size:28px; }
+  .auth-scene { padding:32px 16px 40px; }
+  .auth-split { grid-template-columns:1fr; gap:28px; }
+  .auth-brand { padding:0 4px; }
+  .auth-brand h1 { font-size:30px; }
   .mini-cal, .auth-brand ul { display:none; }
-  .auth-form { padding:32px 24px; }
+  .auth-form { padding:28px 20px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .auth-scene::before { animation:none; }
   .mini-cal .bar { animation:fade-only 200ms ease both; }
   @keyframes fade-only { from { opacity:0; } to { opacity:1; } }
   .btn:active { transform:none; }

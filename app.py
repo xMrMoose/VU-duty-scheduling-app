@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import date, datetime
+from pathlib import Path
 from urllib.parse import parse_qs
 
 from shiny import App, reactive, render, req, ui
@@ -104,7 +105,12 @@ app_ui = ui.page_fluid(
     ui.tags.nav(ui.span("RA Duty Scheduler", class_="navbar-brand"), ui.output_ui("whoami"),
                 class_="navbar app-bar"),
     ui.output_ui("page"),
-    ui.div("MGT 4170 student project. Not an official Villanova University application.", class_="app-footer"),
+    ui.div("MGT 4170 student project. Not an official Villanova University application. Sign-in photo: ",
+           ui.tags.a("Villanova University panorama", href="https://commons.wikimedia.org/wiki/"
+                     "File:Villanova_University_A_panoramic_shot.jpg", target="_blank", rel="noopener"),
+           " by Alertjean, ", ui.tags.a("CC BY 3.0", href="https://creativecommons.org/licenses/by/3.0/",
+                                        target="_blank", rel="noopener"),
+           ", resized and tinted.", class_="app-footer"),
     ui.tags.script(APP_JS),
 )
 
@@ -165,7 +171,7 @@ def signin_ui(note=None):
 
 def auth_page(card):
     """Sign-in, join and reset forms sit beside a brand panel: what the app does, and a small duty calendar."""
-    return ui.div(brand_panel(), ui.div(card, class_="auth-form"), class_="auth-split")
+    return ui.div(ui.div(brand_panel(), ui.div(card, class_="auth-form"), class_="auth-split"), class_="auth-scene")
 
 
 def brand_panel():
@@ -182,7 +188,7 @@ def brand_panel():
                 i += 1
             cells.append(ui.div(*bars, class_="mc we" if weekend else "mc"))
     return ui.div(
-        ui.h1(ui.span("Duty calendars, built fairly")),
+        ui.h1("Duty calendars, built fairly"),
         ui.p("RAs mark the nights they can work. The optimizer builds the month, and the GRD reviews, adjusts "
              "and publishes it."),
         ui.tags.ul(ui.tags.li("No back-to-back nights, and at most 3 in a week"),
@@ -1745,4 +1751,4 @@ def server(input, output, session):
                                      colors=team_colors(t, pub["inp"].ras)))
 
 
-app = App(app_ui, server)
+app = App(app_ui, server, static_assets=Path(__file__).resolve().parent / "www")
