@@ -175,9 +175,15 @@ class PostgresStore(BaseStore):
     def _load_start(self, team_id, ym):
         with self.pool.connection() as conn:
             rows = conn.execute(self._q(
-                "select r.name, c.weekday, c.weekend from {s}.starting_counts c join {s}.ras r on r.id = c.ra_id "
+                "select r.name, c.weekday, c.weekend, c.sem_weekday, c.sem_weekend, c.fair_weekday, c.fair_weekend "
+                "from {s}.starting_counts c join {s}.ras r on r.id = c.ra_id "
                 "where c.team_id = %s and c.ym = %s and r.active order by r.id"), (team_id, ym)).fetchall()
-        return {name: {"weekday": wd, "weekend": we} for name, wd, we in rows}
+        out = {}
+        for name, wd, we, swd, swe, fwd, fwe in rows:
+            out[name] = {"weekday": wd, "weekend": we}
+            out[name].update({k: v for k, v in (("sem_weekday", swd), ("sem_weekend", swe)) if v})
+            out[name].update({k: v for k, v in (("fair_weekday", fwd), ("fair_weekend", fwe)) if v is not None})
+        return out
 
     def _save_start(self, team_id, ym, counts):
         with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
@@ -191,8 +197,10 @@ class PostgresStore(BaseStore):
             cur.execute(self._q("insert into {s}.months (team_id, ym) values (%s, %s) on conflict do nothing"),
                         (team_id, ym))
             cur.executemany(self._q(
-                "insert into {s}.starting_counts (team_id, ym, ra_id, weekday, weekend) values (%s, %s, %s, %s, %s)"),
-                [(team_id, ym, ids[r], c["weekday"], c["weekend"]) for r, c in counts.items()])
+                "insert into {s}.starting_counts (team_id, ym, ra_id, weekday, weekend, sem_weekday, sem_weekend, "
+                "fair_weekday, fair_weekend) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)"),
+                [(team_id, ym, ids[r], c["weekday"], c["weekend"], c.get("sem_weekday", 0), c.get("sem_weekend", 0),
+                  c.get("fair_weekday"), c.get("fair_weekend")) for r, c in counts.items()])
 
     # ---- published months --------------------------------------------------------------------------------------
     def _assignments_and_balances(self, conn, team_id, ym, roster_ids):

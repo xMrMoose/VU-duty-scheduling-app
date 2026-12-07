@@ -214,6 +214,10 @@ POLISH_CSS = """
 .roster .num { text-align:right; font-variant-numeric:tabular-nums; }
 .roster .why { color:var(--ink-2); font-size:13px; }
 .roster .ra { white-space:nowrap; }
+/* fairness: grouped columns (this month, the semester to date, balance), each group set apart by extra space */
+.roster.fair thead th { vertical-align:bottom; }
+.roster.fair thead tr.grp th[colspan] { color:var(--ink-2); font-weight:600; }
+.table.roster.fair .gs { padding-left:32px; }
 
 /* submissions: one row per RA, name and its colour tick on the left, state on the right */
 .sub-list { list-style:none; padding:0; margin:8px 0 12px; font-size:13px; }

@@ -13,9 +13,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scheduler.model import AVAILABLE, CATEGORIES, PREFERRED, UNAVAILABLE  # noqa: E402
+from scheduler.model import AVAILABLE, CATEGORIES, PREFERRED, UNAVAILABLE, category  # noqa: E402
 from stores import MemoryStore, database_url  # noqa: E402
-from stores.base import ym_dates  # noqa: E402
+from stores.base import EXTRA_WEEKEND, START, academic_year, semester_of, ym_dates  # noqa: E402
 
 GC = "east-good-counsel"
 DB_URL = database_url()
@@ -371,3 +371,92 @@ def test_republishing_recalculates_later_months(store):
     assert store.publish(sep) == ["2026-10"]
     oct_after = reopen(store).published(gc, "2026-10")["balances"]
     assert oct_after["Ana", "weekday"] < oct_before["Ana", "weekday"]
+
+
+def month_counts(store, team, yms):
+    """Weekday and weekend nights per RA in some published months, the way the app counts them."""
+    out: dict = {}
+    for ym in yms:
+        for d, rs in store.published(team, ym)["result"]["assignments"].items():
+            for r in rs:
+                out.setdefault(r, {c: 0 for c in CATEGORIES})[category(d, EXTRA_WEEKEND)] += 1
+    return out
+
+
+def plus(*parts):
+    out: dict = {}
+    for part in parts:
+        for r, x in part.items():
+            for c, n in x.items():
+                if c in CATEGORIES and n:
+                    out.setdefault(r, {k: 0 for k in CATEGORIES})[c] += n
+    return out
+
+
+def test_semester_and_year_to_date_from_published_months(store):
+    gc = store.team(GC)
+    assert semester_of("2026-11") == ("Fall 2026", ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"])
+    assert semester_of("2027-02") == ("Spring 2027", ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05"])
+    assert academic_year("2027-02")[0] == "2026–27" and academic_year("2026-09") == academic_year("2027-05")
+    assert store.nights_to_date(gc, "2026-09") == {"semester": {}, "year": {}}
+    store.publish(store.run(gc, "2026-09"))
+    store.run(gc, "2026-10")                                            # October drafted but never published
+    sep = month_counts(store, gc, ["2026-09"])
+    assert reopen(store).nights_to_date(gc, "2026-11") == {"semester": sep, "year": sep}
+    for ym in ("2026-10", "2026-11", "2026-12", "2027-01"):
+        store.publish(store.run(gc, ym))
+    fall = month_counts(store, gc, ["2026-09", "2026-10", "2026-11", "2026-12"])
+    feb = store.nights_to_date(gc, "2027-02")
+    assert feb["semester"] == month_counts(store, gc, ["2027-01"])     # Spring starts over in January
+    assert feb["year"] == plus(fall, feb["semester"])                   # the year keeps the fall
+
+
+def test_starting_point_split_by_semester(store):
+    gc = store.team(GC)
+    roster = store.roster(gc)
+    # Starting in January: the GRD enters the fall's nights. Spring starts at 0, the year at the fall.
+    fall = {r: {"weekday": 10 + i, "weekend": 6} for i, r in enumerate(roster)}
+    store.set_start_counts(gc, "2027-01", fall)
+    assert reopen(store).nights_to_date(gc, "2027-01") == {"semester": {}, "year": fall}
+    store.publish(store.run(gc, "2027-01"))
+    jan = month_counts(store, gc, ["2027-01"])
+    assert store.nights_to_date(gc, "2027-02") == {"semester": jan, "year": plus(fall, jan)}
+    # Starting in February instead: the year's nights, with the part already worked this semester apart.
+    feb = {r: {"weekday": 13, "weekend": 7, "sem_weekday": 3, "sem_weekend": 1} for r in roster}
+    store.set_start_counts(gc, "2027-02", feb)
+    again = reopen(store)
+    assert again.start_counts(gc, "2027-02") == feb
+    to_date = again.nights_to_date(gc, "2027-02")                       # the February starting point replaces January
+    assert to_date["semester"] == {r: {"weekday": 3, "weekend": 1} for r in roster}
+    assert to_date["year"] == {r: {"weekday": 13, "weekend": 7} for r in roster}
+    # A starting point in the fall is all this semester.
+    store.set_start_counts(gc, "2026-10", {r: {"weekday": 4, "weekend": 2} for r in roster})
+    assert store.nights_to_date(gc, "2026-10")["semester"] == {r: {"weekday": 4, "weekend": 2} for r in roster}
+    for bad in ({roster[0]: {"weekday": 2, "weekend": 2, "sem_weekday": 3, "sem_weekend": 0}},   # more than the year
+                {roster[0]: {"weekday": 2, "weekend": 2, "sem_nights": 1}}):                     # unknown key
+        with pytest.raises(ValueError):
+            store.set_start_counts(gc, "2027-03", bad)
+
+
+def test_current_balance_set_for_a_new_ra(store):
+    gc = store.team(GC)
+    roster = store.roster(gc)
+    new = roster[-1]
+    counts = {r: {"weekday": 12, "weekend": 8} for r in roster}
+    # New this semester: worked 0 nights, counted for fairness at the staff's 12 and 8 so they start even.
+    counts[new] = {"weekday": 0, "weekend": 0, "fair_weekday": 12, "fair_weekend": 8}
+    store.set_start_counts(gc, "2027-01", counts)
+    again = reopen(store)
+    assert again.start_counts(gc, "2027-01") == counts
+    inp, carried = again.month_input(gc, "2027-01")
+    assert carried == START
+    assert all(inp.prior_balance.get((r, c), 0) == 0 for r in roster for c in CATEGORIES)     # everyone even
+    assert new not in again.nights_to_date(gc, "2027-01")["year"]          # their totals show the nights they worked
+    # Counted at 6 weekday nights instead: 6 below the staff, so they catch up.
+    counts[new]["fair_weekday"] = 6
+    store.set_start_counts(gc, "2027-01", counts)
+    inp, _ = store.month_input(gc, "2027-01")
+    assert inp.prior_balance[new, "weekday"] < 0 < inp.prior_balance[roster[0], "weekday"]
+    for bad in (501, -1, True, "0", 1.5):
+        with pytest.raises(ValueError):
+            store.set_start_counts(gc, "2027-02", {new: {"weekday": 0, "weekend": 0, "fair_weekday": bad}})
