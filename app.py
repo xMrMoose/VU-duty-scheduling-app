@@ -1317,6 +1317,17 @@ def server(input, output, session):
             return ui.p(counts, class_="text-danger")
         if not counts:
             return None
+        changed()
+        t, ym = team(), input.month()
+        if not STORE.start_counts(t, ym):
+            # Nothing saved and the form still shows the running totals: the month uses carry-forward, so show the
+            # balances the optimizer really starts from, not what saving these totals would give.
+            year = STORE.nights_to_date(t, ym)["year"]
+            untouched = all(not any(k in x for k in FAIR_KEYS.values())
+                            and all(x[c] == year.get(r, {}).get(c, 0) for c in ("weekday", "weekend"))
+                            for r, x in counts.items())
+            if untouched:
+                return carried_preview(t, ym, counts)
         current = current_counts(counts)
         bal = start_balances(counts)
 
@@ -1366,6 +1377,47 @@ def server(input, output, session):
                                ui.tags.th("Catch-up balance", colspan="2", class_="num gs"), class_="grp"),
                     ui.tags.tr(*pair, *pair)),
                 ui.tags.tbody(*rows), class_="table table-sm roster fair w-auto"),
+        )
+
+    def carried_preview(t, ym, counts):
+        """The balances a month without a starting point really starts from: last month's carried forward (an RA who
+        joined since starts even, at 0), or everyone even when last month isn't published."""
+        inp, carried = STORE.month_input(t, ym)
+        bal = inp.prior_balance
+        new = [r for r in counts if carried and (r, "weekday") not in bal]
+        if carried:
+            src = (f"Nothing is saved here, so {month_label(ym)} starts from the balances carried forward from "
+                   f"{month_label(carried)}. These are the balances the optimizer uses.")
+        else:
+            src = f"Nothing is saved here and {month_label(prev_ym(ym))} isn't published, so everyone starts even."
+        if new:
+            src += (f" {', '.join(new)} joined after {month_label(carried)}, so "
+                    f"{'starts' if len(new) == 1 else 'start'} even at 0.00.")
+
+        def b(r, c):
+            return ui.tags.td(f"{bal.get((r, c), 0.0):+.2f}".replace("-", "−"),
+                              class_="num gs" if c == "weekday" else "num")
+
+        def n(r, c):
+            return ui.tags.td(counts[r][c], class_="num gs" if c == "weekday" else "num")
+
+        colors = team_colors(t, STORE.roster(t))
+        pair = (ui.tags.th("Weekday", class_="num gs"), ui.tags.th("Weekend", class_="num"))
+        return ui.div(
+            ui.h6(f"Balances {month_label(ym)} starts from", class_="mt-3"),
+            ui.p(ui.tags.small(src + " Saving a starting point above replaces them: each RA would then start at "
+                               "their current balance minus the staff average, so an RA who joined partway needs a "
+                               "current balance near the average."), class_="text-muted"),
+            ui.tags.table(
+                ui.tags.thead(
+                    ui.tags.tr(ui.tags.th("RA", rowspan="2"),
+                               ui.tags.th("Nights so far", colspan="2", class_="num gs"),
+                               ui.tags.th("Catch-up balance", colspan="2", class_="num gs"), class_="grp"),
+                    ui.tags.tr(*pair, *pair)),
+                ui.tags.tbody(*(ui.tags.tr(ui.tags.td(ui.HTML(tick(colors.get(r, "#64748b"))), r, class_="ra"),
+                                           n(r, "weekday"), n(r, "weekend"), b(r, "weekday"), b(r, "weekend"))
+                                for r in counts)),
+                class_="table table-sm roster fair w-auto"),
         )
 
     def _start_changed(msg):

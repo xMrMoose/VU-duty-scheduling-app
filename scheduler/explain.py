@@ -155,13 +155,16 @@ def write_note(facts: dict, retries: int = 1) -> dict:
     from langchain_core.prompts import ChatPromptTemplate
     from langchain_groq import ChatGroq
 
-    llm = ChatGroq(model=MODEL, api_key=_api_key(), temperature=0)
+    # gpt-oss is a reasoning model: at its default effort it can spend the whole reply on reasoning and return no
+    # note at all, so ask for low effort and leave room for the note.
+    extra = {"reasoning_effort": "low"} if "gpt-oss" in MODEL else {}
+    llm = ChatGroq(model=MODEL, api_key=_api_key(), temperature=0, max_tokens=4096, **extra)
     chain = ChatPromptTemplate.from_messages([("system", SYSTEM_PROMPT), ("human", "{request}")]) | llm | StrOutputParser()
     request = HUMAN_PROMPT.format(facts=json.dumps(facts, indent=2))
     attempts = []
     for _ in range(retries + 1):
         note = chain.invoke({"request": request}).strip()
-        problems = check_note(note, facts)
+        problems = check_note(note, facts) if note else ["the model returned no text"]
         attempts.append({"note": note, "problems": problems})
         if not problems:
             break
