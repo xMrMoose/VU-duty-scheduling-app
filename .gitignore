@@ -21,3 +21,6 @@ rsconnect-python/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Word/Office lock files
+~$*
