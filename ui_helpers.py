@@ -6,68 +6,297 @@ from html import escape
 
 from scheduler.model import MonthInput, week_start
 
-RA_COLORS = ["#2f6db3", "#d9822b", "#2e8b57", "#8e44ad", "#c0392b", "#8c564b", "#d63384", "#7f8c8d"]
+# One colour per RA, in roster order. Tuned to sit beside Villanova navy and gold, and kept apart from the red used
+# for uncovered nights.
+RA_COLORS = ["#3b6fb6", "#c98a2e", "#3f8f63", "#8b55a6", "#2b8c8c", "#c45a82", "#a8643f", "#64748b"]
 DAY_NAMES = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 
 CSS = """
-/* Villanova-inspired look: Signature Blue (Pantone 281, #002664) with a metallic gold accent (Pantone 871, #847248).
-   Fonts are free stand-ins for the brand's Gotham (Montserrat) and Goudy (Sorts Mill Goudy). No university logos. */
-:root { --line:#d5dbe5; --muted:#5f6b7a; --wkend:#eaf1fb; --brk:#f1f1f1; --nova:#002664; --nova-dark:#001a45;
-        --gold:#847248; --bs-primary:#002664; --bs-link-color:#002664; --bs-font-sans-serif:'Montserrat',Arial,sans-serif; }
-body { font-family:'Montserrat',Arial,sans-serif; background:#f6f8fb; color:#1d2633; }
-.navbar { background-color:var(--nova) !important; border-bottom:4px solid var(--gold); }
-.navbar .navbar-brand { color:#fff !important; font-family:'Sorts Mill Goudy',Georgia,serif; font-size:1.45rem; letter-spacing:.2px; }
-.navbar .nav-link { color:rgba(255,255,255,.78) !important; font-weight:500; }
-.navbar .nav-link.active, .navbar .nav-link:hover { color:#fff !important; }
-.navbar .nav-link.active { box-shadow: inset 0 -3px 0 #c9b98f; }
-.card-header, h6 { font-family:'Sorts Mill Goudy',Georgia,serif; color:var(--nova); font-size:1.08rem; }
-.card-header .nav-link { font-family:'Montserrat',Arial,sans-serif; font-size:.9rem; color:var(--muted); }
-.btn-primary { background-color:var(--nova); border-color:var(--nova); }
-.btn-primary:hover, .btn-primary:focus { background-color:var(--nova-dark); border-color:var(--nova-dark); }
-.btn-outline-secondary { color:var(--nova); border-color:var(--nova); }
-.btn-outline-secondary:hover { background-color:var(--nova); color:#fff; }
-.btn-success { background-color:var(--gold); border-color:var(--gold); }
-.btn-success:hover, .btn-success:focus { background-color:#6b5c39; border-color:#6b5c39; }
-.nav-underline .nav-link.active, .nav-underline .nav-link:hover { color:var(--nova); border-bottom-color:var(--gold); }
-.bslib-sidebar-layout > .sidebar { background:#fff; }
-.app-footer { font-size:.75rem; color:var(--muted); text-align:center; padding:10px 0 16px; }
-.cal { width:100%; border-collapse:collapse; table-layout:fixed; }
-.cal th { background:var(--nova); color:#fff; font-weight:600; padding:6px; font-size:.82rem; border:1px solid var(--line); }
-.cal td { border:1px solid var(--line); vertical-align:top; height:84px; padding:4px 6px; background:#fff; }
+/* Villanova navy (Pantone 281, #002664) and metallic gold (Pantone 871, #847248) on a neutral ramp with a faint navy
+   tint. Instrument Sans for the interface, Newsreader for the one large headline on the sign-in page. No university
+   logos. The duty calendar carries the colour (one per RA); everything around it stays quiet. */
+:root { --nova:#002664; --nova-dark:#001a45; --gold:#847248; --gold-ink:#6b5c39; --gold-soft:#c9b98f;
+        --bg:#f5f7fa; --surface:#ffffff; --raised:#eef1f5; --sunk:#f8fafc;
+        --ink:#111827; --ink-2:#4b5565; --muted:#6b7487;
+        --line:rgba(17,24,39,.09); --line-strong:rgba(17,24,39,.16);
+        --wkend:#f4f7fc; --ok:#16a34a; --warn:#b7791f; --bad:#dc2626;
+        --sans:'Instrument Sans',system-ui,-apple-system,'Segoe UI',sans-serif; --serif:'Newsreader',Georgia,serif;
+        --bs-primary:#002664; --bs-link-color:#002664; --bs-link-hover-color:#001a45; --bs-body-color:#111827;
+        --bs-font-sans-serif:var(--sans); --bs-body-font-family:var(--sans); --bs-border-color:rgba(17,24,39,.09); }
+body { font-family:var(--sans); font-size:15px; line-height:1.5; background:var(--bg); color:var(--ink);
+       -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
+b, strong { font-weight:600; }
+small, .small { font-size:.8125rem; }
+.text-muted { color:var(--muted) !important; }
+.navbar { background-color:var(--nova) !important; border-bottom:2px solid var(--gold-soft); }
+.navbar .navbar-brand { color:#fff !important; font-family:var(--sans); font-weight:600; font-size:17px;
+                        letter-spacing:0; display:flex; align-items:center; gap:10px; }
+/* the mark: the same short tick that marks each RA on the calendar, in gold */
+.navbar .navbar-brand::before { content:""; width:4px; height:18px; border-radius:2px; background:var(--gold-soft); }
+h6, .h6 { font-family:var(--sans); font-size:14px; font-weight:600; color:var(--ink); margin-bottom:8px; }
+h6.mt-2, h6.mt-3 { margin-top:24px !important; }
+.card-header { font-family:var(--sans); font-size:15px; font-weight:600; color:var(--ink); }
+.card-header .nav-link, .nav-underline .nav-link { font-family:var(--sans); font-size:14px; font-weight:500;
+                                                   color:var(--ink-2); }
+.nav-underline .nav-link.active, .nav-underline .nav-link:hover { color:var(--ink); border-bottom-color:var(--gold); }
+.bslib-sidebar-layout > .sidebar { background:var(--surface); }
+.app-footer { font-size:12px; color:var(--muted); text-align:center; padding:12px 0 16px; }
+.tick { display:inline-block; flex:none; width:3px; height:14px; border-radius:2px; background:var(--c, #64748b);
+        margin-right:8px; vertical-align:-2px; }
+
+/* the month */
+.cal { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; background:var(--surface);
+       border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.cal th { background:var(--sunk); color:var(--muted); font-size:12px; font-weight:500; text-align:left;
+          padding:8px 12px; border-bottom:1px solid var(--line); }
+.cal td { vertical-align:top; height:88px; padding:8px; background:var(--surface);
+          border-right:1px solid var(--line); border-bottom:1px solid var(--line); }
+.cal tr > *:last-child { border-right:0; }
+.cal tbody tr:last-child td { border-bottom:0; }
 .cal td.wkend { background:var(--wkend); }
-.cal td.brk { background:repeating-linear-gradient(45deg,#f4f4f4,#f4f4f4 6px,#ebebeb 6px,#ebebeb 12px); color:var(--muted); }
-.cal td.out { background:#fafafa; }
-.cal .day { display:flex; justify-content:space-between; font-size:.8rem; color:#444; font-weight:600; }
-.cal .need { font-weight:400; color:var(--muted); font-size:.7rem; }
-.chip { display:block; margin-top:3px; padding:1px 6px; border-left:4px solid; background:#f5f6f8; border-radius:3px;
-        font-size:.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.chip.miss { border-left-color:#c0392b; background:#fdecea; color:#a93226; font-weight:600; }
-.chip.locked { background:#fff; outline:1.5px solid var(--nova); outline-offset:-1.5px; font-weight:600; }
-.chip.locked::after { content:" locked"; font-weight:400; font-size:.68rem; color:var(--muted); }
-.chip.blocked { border-left-color:#bbb; background:transparent; color:#8a8a8a; text-decoration:line-through; }
+.cal td.brk { background:repeating-linear-gradient(135deg, #f7f8fa 0 6px, #f0f2f5 6px 12px); color:var(--muted); }
+.cal td.out { background:var(--sunk); }
+.cal .day { display:flex; justify-content:space-between; align-items:baseline; font-size:13px; font-weight:500;
+            color:var(--ink-2); font-variant-numeric:tabular-nums; }
+.cal .need { font-size:11px; font-weight:400; color:var(--muted); }
+.chip { --c:#64748b; display:block; margin-top:4px; padding:2px 8px; font-size:13px; font-weight:500; line-height:20px;
+        color:var(--ink); background:color-mix(in srgb, var(--c) 11%, #fff); border-left:3px solid var(--c);
+        border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+        transition:background-color 150ms ease; }
+.chip.miss { --c:var(--bad); color:#b42318; }
+.chip.locked { background:#fff; box-shadow:inset 0 0 0 1px var(--nova); }
+.chip.locked::after { content:" locked"; font-weight:400; font-size:11px; color:var(--muted); }
+.chip.blocked { --c:#c3c8d0; background:transparent; color:var(--muted); font-weight:400; text-decoration:line-through; }
 .cal.edit .chip[data-ra] { cursor:pointer; }
-.cal.pick td[data-date] { cursor:pointer; }
-.cal.pick td[data-date]:hover { box-shadow: inset 0 0 0 2px var(--gold); }
-.cal td.changed { background:#fff8e1; box-shadow: inset 0 0 0 2px #d4a017; }
-.cal.edit .chip[data-ra]:hover { background:#e6ecf5; }
-.cal.edit .chip.blocked[data-ra]:hover { background:#f3f3f3; }
-.brk-label { font-size:.72rem; margin-top:8px; line-height:1.2; }
+.cal.pick td[data-date] { cursor:pointer; transition:box-shadow 150ms ease; }
+.cal td.changed { background:#fdf8ec; box-shadow:inset 0 0 0 2px var(--gold); }
+@media (hover:hover) and (pointer:fine) {
+  .cal.edit .chip[data-ra]:hover { background:color-mix(in srgb, var(--c) 20%, #fff); }
+  .cal.edit .chip.blocked[data-ra]:hover { background:var(--raised); }
+  .cal.pick td[data-date]:hover { box-shadow:inset 0 0 0 2px var(--gold-soft); }
+}
+.cal .chip[tabindex]:focus-visible, .cal td[tabindex]:focus-visible { outline:2px solid var(--nova); outline-offset:-2px; }
+.brk-label { font-size:12px; margin-top:8px; line-height:16px; }
 .raform td { height:auto; }
-.raform .form-group { margin:2px 0 0 0; }
-.raform select { font-size:.8rem; padding:2px 4px; }
-.avail { border-collapse:collapse; font-size:.78rem; }
-.avail th, .avail td { border:1px solid var(--line); padding:2px 4px; text-align:center; min-width:22px; }
+.raform .form-group { margin:4px 0 0 0; }
+.raform select.form-select { font-size:13px; min-height:0; height:28px; padding:2px 24px 2px 8px;
+                              background-position:right 6px center; }
+.legend { font-size:12px; color:var(--muted); margin-top:8px; }
+.empty-cal { padding:32px 4px; max-width:60ch; }
+
+/* every RA's marks (GRD view) */
+.avail { border-collapse:separate; border-spacing:0; font-size:12px; font-variant-numeric:tabular-nums;
+         border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+.avail th, .avail td { border-right:1px solid var(--line); border-bottom:1px solid var(--line); padding:4px;
+                       text-align:center; min-width:24px; }
+.avail th { font-weight:500; color:var(--muted); background:var(--sunk); }
 .avail th.wk { background:var(--wkend); }
-.avail thead th { color:var(--nova); }
-.avail td.P { font-weight:700; color:#1e7b34; }
-.avail td.U { color:#b03a2e; }
-.avail td.A { color:#888; }
-.legend { font-size:.8rem; color:var(--muted); margin-top:6px; }
-.status-pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:.8rem; font-weight:600; }
-.status-pill.draft { background:#fff3cd; color:#7a5d00; }
-.status-pill.published { background:#d1e7dd; color:#0f5132; }
-.status-pill.none { background:#e9ecef; color:#495057; }
+.avail td.P { font-weight:600; color:#15803d; }
+.avail td.U { color:#b42318; }
+.avail td.A { color:#9aa3b2; }
+
+/* state tags */
+.status-pill { display:inline-flex; align-items:center; gap:6px; padding:2px 8px; border-radius:6px; font-size:12px;
+               font-weight:500; vertical-align:1px; }
+.status-pill::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.status-pill.draft { background:#fbf3df; color:#7a5d00; }
+.status-pill.published { background:#e7f5ec; color:#166534; }
+.status-pill.none { background:var(--raised); color:var(--ink-2); }
 """
+
+POLISH_CSS = """
+/* ---- Surfaces, controls and motion ----
+   Motion: transform and opacity only, one ease-out curve, hover motion only on devices that hover, under 300 ms
+   except while the app is busy, nothing tied to scrolling, gentler under reduced motion. */
+:root { --ease-out:cubic-bezier(0.22, 1, 0.36, 1); --r-sm:6px; --r-ctl:8px; --r-md:12px; --r-lg:16px;
+        --shadow-1:0 1px 2px rgba(17,24,39,.05);
+        --shadow-2:0 8px 24px rgba(17,24,39,.07), 0 1px 2px rgba(17,24,39,.04);
+        --ring:0 0 0 3px rgba(0,38,100,.16); }
+
+/* app bar: 56 tall, stays at the top */
+.app-bar { position:sticky; top:0; z-index:1030; min-height:56px; box-shadow:0 1px 0 rgba(0,0,0,.04), 0 4px 16px rgba(0,26,69,.10); }
+.app-bar .who { display:flex; align-items:center; gap:8px; font-size:14px; color:#fff; }
+.app-bar .who-name { font-weight:500; }
+.app-bar .who-role { font-size:11px; font-weight:500; padding:1px 6px; border-radius:4px; color:rgba(255,255,255,.8);
+                     background:rgba(255,255,255,.12); }
+.app-bar .who a { margin-left:8px; text-decoration:none; font-size:13px; font-weight:500; color:#fff; padding:4px 12px;
+                  border:1px solid rgba(255,255,255,.24); border-radius:var(--r-sm);
+                  transition:background-color 150ms ease, border-color 150ms ease; }
+@media (hover:hover) and (pointer:fine) {
+  .app-bar .who a:hover { background:rgba(255,255,255,.1); border-color:rgba(255,255,255,.45); }
+}
+
+/* surfaces: hairlines and one small shadow; panels 16, cards 12, controls 8, tags 6 */
+.card { border:1px solid var(--line); border-radius:var(--r-md); box-shadow:var(--shadow-1); background:var(--surface); }
+.card-header { background:transparent; border-bottom:1px solid var(--line); padding:12px 16px; }
+.card-body { padding:16px; }
+.bslib-sidebar-layout { border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:var(--shadow-1);
+                        background:var(--surface); }
+.bslib-sidebar-layout > .sidebar { border-right:1px solid var(--line); }
+.bg-light.rounded { background:var(--sunk) !important; border:1px solid var(--line); border-radius:var(--r-ctl) !important;
+                    padding:12px !important; }
+.bg-light.rounded small { line-height:20px; }
+
+/* buttons: one filled (navy) action per view; the rest sit on white with a hairline */
+.btn { font-family:var(--sans); font-size:14px; font-weight:500; letter-spacing:0; border-radius:var(--r-ctl);
+       padding:7px 16px; transition:background-color 150ms ease, border-color 150ms ease, color 150ms ease,
+       transform 120ms var(--ease-out); }
+.btn-sm { font-size:13px; padding:4px 12px; border-radius:var(--r-sm); }
+.btn:active { transform:scale(.97); }
+.btn:focus-visible { box-shadow:var(--ring); outline:0; }
+.btn-primary { background:var(--nova); border-color:var(--nova); color:#fff;
+               box-shadow:inset 0 1px 0 rgba(255,255,255,.10); }
+.btn-primary:hover, .btn-primary:focus { background:var(--nova-dark); border-color:var(--nova-dark); color:#fff; }
+.btn-outline-primary, .btn-outline-secondary, .btn-default:not(.btn-primary):not(.btn-success):not(.btn-outline-danger) {
+  background:var(--surface); color:var(--ink); border-color:var(--line-strong); }
+.btn-outline-primary:hover, .btn-outline-secondary:hover,
+.btn-default:not(.btn-primary):not(.btn-success):not(.btn-outline-danger):hover {
+  background:var(--raised); color:var(--ink); border-color:var(--line-strong); }
+/* Publish and Save changes: the commit actions, a gold edge instead of a second filled button */
+.btn-success { background:var(--surface); color:var(--gold-ink); border-color:var(--gold); }
+.btn-success:hover, .btn-success:focus { background:#f8f4ea; color:var(--gold-ink); border-color:var(--gold); }
+.btn-outline-danger { background:var(--surface); color:#b42318; border-color:rgba(180,35,24,.35); }
+.btn-outline-danger:hover { background:#fdf2f1; color:#b42318; border-color:rgba(180,35,24,.5); }
+.btn-link { font-weight:500; }
+
+/* fields: 36 tall, labels 13 */
+.form-control, .form-select { font-size:14px; min-height:36px; border-radius:var(--r-ctl); border-color:var(--line-strong);
+  color:var(--ink); transition:border-color 150ms ease, box-shadow 150ms ease; }
+.form-control:focus, .form-select:focus { border-color:var(--nova); box-shadow:var(--ring); }
+.form-label, .control-label { font-size:13px; font-weight:500; color:var(--ink-2); margin-bottom:4px; }
+.form-group, .shiny-input-container:not(.shiny-input-container-inline) { margin-bottom:16px; }
+/* bslib already spaces the children of sidebars and card bodies (16); fields there drop their own margin, and a
+   section label sits 24 below the group above it and 8 above its own content */
+.bslib-gap-spacing > .form-group, .bslib-gap-spacing > .shiny-input-container { margin-bottom:0; }
+.auth-form .card-body > .form-group, .auth-form .card-body > .shiny-input-container { margin-bottom:16px; }
+.bslib-gap-spacing > h6.mt-2, .bslib-gap-spacing > h6.mt-3 { margin-top:8px !important; margin-bottom:-8px; }
+/* a row of fields and buttons lines up on the fields, not on their bottom margin */
+.align-items-end > .form-group, .align-items-end > .shiny-input-container { margin-bottom:0; }
+.align-items-end > .btn { min-height:36px; }
+.start-table .form-group, .start-table .shiny-input-container { margin-bottom:0; }
+.start-table td { vertical-align:middle; }
+
+/* tabs: the underline and colour ease; the new panel cross-fades (opacity only: it holds data) */
+.nav-underline .nav-link { transition:color 150ms ease, border-color 150ms ease; }
+.tab-content > .tab-pane.active { animation:pane-in 180ms var(--ease-out); }
+@keyframes pane-in { from { opacity:0; } to { opacity:1; } }
+
+/* a new page (signing in or out) fades in; the sign-in calendar is the only entrance that moves */
+#page > * { animation:page-in 200ms ease-out both; }
+@keyframes page-in { from { opacity:0; } to { opacity:1; } }
+
+/* dialogs scale in from 0.96; backdrop fades */
+.modal.fade { transition:opacity 200ms ease-out; }
+.modal.fade .modal-dialog { transform:scale(.96); transition:transform 200ms var(--ease-out); }
+.modal.show .modal-dialog { transform:none; }
+.modal-content { border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:0 24px 48px rgba(17,24,39,.18); }
+.modal-header, .modal-footer { border-color:var(--line); padding:16px 20px; }
+.modal-body { padding:20px; color:var(--ink-2); }
+.modal-title { font-family:var(--sans); font-size:17px; font-weight:600; color:var(--ink); }
+.modal-footer .btn { white-space:nowrap; padding:7px 16px; }
+.modal-footer > div { flex-wrap:wrap; justify-content:flex-end; }
+
+/* toasts: white cards with a coloured edge, sliding in from the right (a transition, so quick repeats retarget) */
+#shiny-notification-panel .shiny-notification { background:var(--surface); color:var(--ink); font-size:14px;
+  border:1px solid var(--line); border-left:3px solid var(--nova); border-radius:var(--r-md); box-shadow:var(--shadow-2);
+  opacity:1; transform:none; transition:opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+@starting-style { #shiny-notification-panel .shiny-notification { opacity:0; transform:translateX(16px); } }
+#shiny-notification-panel .shiny-notification-message { border-left-color:var(--ok); }
+#shiny-notification-panel .shiny-notification-warning { border-left-color:var(--warn); }
+#shiny-notification-panel .shiny-notification-error { border-left-color:var(--bad); }
+#shiny-notification-panel .shiny-notification-close { color:var(--muted); }
+
+/* tables: hairline rows, quiet headers, figures right-aligned in tabular digits */
+.table.roster { --bs-table-bg:transparent; font-size:14px; margin-bottom:8px; }
+.table.roster > :not(caption) > * > * { padding:8px 12px; border-bottom:1px solid var(--line); color:var(--ink); }
+.roster thead th { font-size:12px; font-weight:500; color:var(--muted); white-space:nowrap; }
+.roster tbody tr:last-child > * { border-bottom:0; }
+.roster .num { text-align:right; font-variant-numeric:tabular-nums; }
+.roster .why { color:var(--ink-2); font-size:13px; }
+.roster .ra { white-space:nowrap; }
+
+/* submissions: one row per RA, name and its colour tick on the left, state on the right */
+.sub-list { list-style:none; padding:0; margin:8px 0 12px; font-size:13px; }
+.sub-list li { display:flex; align-items:center; gap:8px; padding:4px 0; border-bottom:1px solid var(--line); }
+.sub-list li:last-child { border-bottom:0; }
+.sub-list .name { display:flex; align-items:center; color:var(--ink); }
+.sub-list .state { margin-left:auto; color:var(--muted); text-align:right; }
+.sub-head { font-size:13px; font-weight:600; color:var(--ink); }
+
+/* busy: the button that started the work spins and names it; the area it fills dims under a soft shimmer */
+.btn.is-busy { position:relative; pointer-events:none; color:transparent !important; --busy-ink:var(--ink); }
+.btn-primary.is-busy { --busy-ink:#fff; }
+.btn.is-busy::after { content:attr(data-busy-label); position:absolute; inset:0; display:flex; align-items:center;
+  justify-content:center; padding-left:20px; color:var(--busy-ink); }
+.btn.is-busy::before { content:""; position:absolute; left:14px; top:50%; width:14px; height:14px; margin-top:-7px;
+  border:2px solid var(--busy-ink); border-right-color:transparent; border-radius:50%; animation:spin 700ms linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.is-busy-area { position:relative; overflow:hidden; border-radius:var(--r-md); }
+.is-busy-area > * { opacity:.45; transition:opacity 200ms ease; }
+.is-busy-area::after { content:""; position:absolute; top:0; bottom:0; left:0; width:40%; pointer-events:none;
+  background:linear-gradient(100deg, transparent, rgba(255,255,255,.75), transparent);
+  animation:shimmer 1.1s linear infinite; }
+@keyframes shimmer { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
+
+/* sign-in, join and reset pages: a navy panel beside the form */
+.auth-split { display:grid; grid-template-columns:1.1fr 1fr; max-width:1040px; margin:32px auto 8px;
+  background:var(--surface); border:1px solid var(--line); border-radius:20px; overflow:hidden; box-shadow:var(--shadow-2); }
+.auth-brand { position:relative; color:#fff; padding:48px 48px 40px; display:flex; flex-direction:column; gap:20px;
+  background:var(--nova); }
+.auth-brand h1 { font-family:var(--serif); font-weight:400; font-size:44px; line-height:1.05; letter-spacing:-.02em;
+                 margin:0; max-width:12ch; }
+.auth-brand p { font-size:16px; color:rgba(255,255,255,.78); margin:0; max-width:34ch; line-height:1.6; }
+.auth-brand ul { list-style:none; padding:0; margin:0; display:grid; gap:8px; font-size:14px; color:rgba(255,255,255,.88); }
+.auth-brand li { display:flex; gap:12px; align-items:baseline; }
+.auth-brand li::before { content:""; flex:none; width:3px; height:12px; border-radius:2px; background:var(--gold-soft);
+  transform:translateY(1px); }
+.auth-form { padding:48px; display:flex; align-items:center; }
+.auth-form .auth-card { margin:0; max-width:none; width:100%; border:0; box-shadow:none; background:transparent; }
+.auth-form .auth-card .card-body { padding:0; gap:0; }
+.auth-form .card-body > .btn { margin-top:4px; min-height:40px; }
+.auth-form .shiny-html-output:not(:empty) { margin-top:12px; }
+.auth-form .card-body > .d-flex { flex-wrap:wrap; }
+.auth-form hr { margin:20px 0 12px; border-color:var(--line); opacity:1; }
+.auth-form h4 { font-family:var(--sans); font-size:22px; font-weight:600; color:var(--ink); margin-bottom:16px; }
+.mini-cal { margin-top:auto; display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; padding:12px;
+  background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.10); border-radius:var(--r-md); }
+.mini-cal .dn { font-size:11px; color:rgba(255,255,255,.5); text-align:center; padding-bottom:4px; }
+.mini-cal .mc { height:32px; border-radius:6px; background:rgba(255,255,255,.06); padding:4px; display:flex;
+  flex-direction:column; gap:4px; }
+.mini-cal .mc.we { background:rgba(255,255,255,.11); }
+.mini-cal .bar { height:4px; border-radius:2px; background:var(--gold-soft);
+  animation:chip-in 260ms var(--ease-out) both; animation-delay:calc(var(--i) * 40ms + 150ms); }
+.mini-cal .bar.b2 { background:#8fb3e8; }
+.mini-cal .bar.b3 { background:#fff; opacity:.85; }
+@keyframes chip-in { from { opacity:0; transform:scaleX(.6); } to { transform:none; } }
+@media (max-width: 640px) {
+  /* phones: the month keeps its shape and scrolls sideways instead of breaking day names mid-word */
+  div:has(> table.cal) { overflow-x:auto; }
+  .cal { min-width:620px; }
+}
+@media (max-width: 860px) {
+  .auth-split { grid-template-columns:1fr; margin:12px; }
+  .auth-brand { padding:32px 24px; }
+  .auth-brand h1 { font-size:36px; }
+  .mini-cal, .auth-brand ul { display:none; }
+  .auth-form { padding:32px 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-cal .bar { animation:fade-only 200ms ease both; }
+  @keyframes fade-only { from { opacity:0; } to { opacity:1; } }
+  .btn:active { transform:none; }
+  .modal.fade .modal-dialog { transform:none; }
+  @starting-style { #shiny-notification-panel .shiny-notification { transform:none; } }
+  .btn.is-busy::before { animation-duration:1.6s; }
+  .is-busy-area::after { animation:none; display:none; }
+}
+"""
+
+
+def tick(color: str) -> str:
+    """The short colour bar that marks an RA wherever their name appears (calendar, tables, lists)."""
+    return f'<span class="tick" style="--c:{color}" aria-hidden="true"></span>'
 
 
 def ra_colors(ras: list[str]) -> dict[str, str]:
@@ -92,8 +321,9 @@ def calendar_html(inp: MonthInput, assignments: dict, uncovered: dict | None = N
     locked, blocked = set(locked), set(blocked)
 
     def chip(r, d, kind=""):
-        data = f' data-ra="{escape(r)}" data-date="{d.isoformat()}"' if editable else ""
-        color = "" if kind == "blocked" else f' style="border-left-color:{colors.get(r, "#999")}"'
+        data = (f' data-ra="{escape(r)}" data-date="{d.isoformat()}" tabindex="0" role="button"'
+                f' aria-label="{escape(r)}, {d:%b} {d.day}: lock or block"' if editable else "")
+        color = "" if kind == "blocked" else f' style="--c:{colors.get(r, "#64748b")}"'
         return f'<span class="chip {kind}"{data}{color}>{escape(r)}</span>'
 
     in_month = set(inp.dates)
@@ -110,7 +340,8 @@ def calendar_html(inp: MonthInput, assignments: dict, uncovered: dict | None = N
                              f'<div class="brk-label">Break<br>scheduled separately</div></td>')
                 continue
             cls = ("wkend" if inp.cat(d) == "weekend" else "") + (" changed" if d in changed else "")
-            pick = f' data-date="{d.isoformat()}"' if pickable else ""
+            pick = (f' data-date="{d.isoformat()}" tabindex="0" role="button" aria-label="Change {d:%b} {d.day}"'
+                    if pickable else "")
             on = list(assignments.get(d, []))
             on += sorted(r for r, ld in locked if ld == d and r not in on)        # locked since the last run
             on += sorted(r for r, bd in blocked if bd == d and r not in on)       # blocked, shown struck through

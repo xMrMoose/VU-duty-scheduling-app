@@ -20,7 +20,6 @@ import secrets
 from datetime import date, datetime
 from urllib.parse import parse_qs
 
-import pandas as pd
 from shiny import App, reactive, render, req, ui
 
 from accounts import AccountService, AuthError, FakeAuth, make_auth
@@ -30,7 +29,7 @@ from scheduler.ledger import check_rules
 from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, LockConflict, category
 from stores import CAMPUS, DEMO_STAFF_SIZE, EXTRA_WEEKEND, MONTHS, make_store, month_label
 from stores.base import START, fmt_time, prev_ym, start_balances
-from ui_helpers import CSS, DAY_NAMES, availability_html, calendar_html
+from ui_helpers import CSS, DAY_NAMES, POLISH_CSS, availability_html, calendar_html, ra_colors, tick
 
 STORE = make_store()
 AUTH = make_auth()                      # Supabase Auth, or None in local demo mode
@@ -56,15 +55,13 @@ if LOCAL_MODE:                          # demo accounts that exist only in this 
     STORE.create_grd_account(_aid, "admin@local.test", [], role="admin", display_name="Demo Admin")
     LOCAL_USERS = {"grd": _gid, "ra": _rid, "admin": _aid}
 
-FONTS = ("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700"
-         "&family=Sorts+Mill+Goudy&display=swap")
+FONTS = ("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600"
+         "&family=Newsreader:opsz,wght@6..72,400&display=swap")
 APP_CSS = """
-.app-bar { display:flex; justify-content:space-between; align-items:center; margin:0 -12px 14px; padding:8px 18px; }
-.app-bar .who { color:rgba(255,255,255,.85); font-size:.85rem; margin-left:auto; }
-.app-bar .who a { color:#fff; margin-left:12px; }
-.auth-card { max-width:460px; margin:28px auto; }
-.link-box { display:flex; gap:6px; }
-.roster td, .roster th { font-size:.85rem; padding:4px 8px; }
+.app-bar { display:flex; justify-content:space-between; align-items:center; margin:0 -12px 16px; padding:8px 24px; }
+.app-bar .who { margin-left:auto; }
+.auth-card { max-width:460px; margin:32px auto; }
+.link-box { display:flex; gap:8px; }
 .target-row .form-group { margin-bottom:0; }
 .start-table .form-group { margin-bottom:0; }
 .start-table td { vertical-align:middle; }
@@ -79,6 +76,22 @@ document.addEventListener('click', function(e) {
   var td = e.target.closest('.cal.pick td[data-date]');
   if (td) { Shiny.setInputValue('day_pick', td.dataset.date, {priority: 'event'}); }
 });
+document.addEventListener('keydown', function(e) {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cal .chip[data-ra], .cal.pick td[data-date]')) {
+    e.preventDefault(); e.target.click();
+  }
+});
+// Busy state: a button with data-busy-label spins and names the work, and the area named in data-busy-target dims
+// under a shimmer, until the server is idle again.
+$(document).on('click', '[data-busy-label]', function() {
+  var b = $(this);
+  b.addClass('is-busy');
+  if (b.data('busy-target')) { $(b.data('busy-target')).addClass('is-busy-area'); }
+});
+$(document).on('shiny:idle', function() {
+  $('.is-busy').removeClass('is-busy');
+  $('.is-busy-area').removeClass('is-busy-area');
+});
 function copyField(id) {
   var el = document.getElementById(id); el.select();
   if (navigator.clipboard) { navigator.clipboard.writeText(el.value); }
@@ -86,7 +99,7 @@ function copyField(id) {
 """
 
 app_ui = ui.page_fluid(
-    ui.head_content(ui.tags.link(rel="stylesheet", href=FONTS), ui.tags.style(CSS + APP_CSS),
+    ui.head_content(ui.tags.link(rel="stylesheet", href=FONTS), ui.tags.style(CSS + APP_CSS + POLISH_CSS),
                     ui.tags.title("RA Duty Scheduler")),
     ui.tags.nav(ui.span("RA Duty Scheduler", class_="navbar-brand"), ui.output_ui("whoami"),
                 class_="navbar app-bar"),
@@ -138,11 +151,41 @@ def signin_ui(note=None):
     if LOCAL_MODE:
         parts += [ui.hr(), ui.p(ui.tags.small("Local demo mode: no database, data is lost on restart."),
                                 class_="text-muted mb-2"),
-                  ui.div(ui.input_action_button("local_admin", "Demo admin", class_="btn-outline-secondary"),
-                         ui.input_action_button("local_grd", "Demo GRD", class_="btn-outline-secondary"),
-                         ui.input_action_button("local_ra", "Demo RA (Ana)", class_="btn-outline-secondary"),
+                  ui.div(ui.input_action_button("local_admin", "Demo admin", class_="btn-outline-secondary btn-sm"),
+                         ui.input_action_button("local_grd", "Demo GRD", class_="btn-outline-secondary btn-sm"),
+                         ui.input_action_button("local_ra", "Demo RA (Ana)", class_="btn-outline-secondary btn-sm"),
                          class_="d-flex gap-2")]
     return ui.card(ui.card_body(*parts), class_="auth-card")
+
+
+def auth_page(card):
+    """Sign-in, join and reset forms sit beside a brand panel: what the app does, and a small duty calendar."""
+    return ui.div(brand_panel(), ui.div(card, class_="auth-form"), class_="auth-split")
+
+
+def brand_panel():
+    # A decorative month: four weeks, a gold or blue bar for each RA on duty (two on Friday and Saturday nights).
+    cells = [ui.div(d, class_="dn") for d in ("S", "M", "T", "W", "T", "F", "S")]
+    i = 0
+    for week in range(4):
+        for day in range(7):
+            weekend = day in (5, 6)
+            bars = []
+            for k in range(2 if weekend else 1):
+                kind = ("", "b2", "b3")[(week * 7 + day + k) % 3]
+                bars.append(ui.div(class_=f"bar {kind}".strip(), style=f"--i:{i}"))
+                i += 1
+            cells.append(ui.div(*bars, class_="mc we" if weekend else "mc"))
+    return ui.div(
+        ui.h1("Duty calendars, built fairly."),
+        ui.p("RAs mark the nights they can work. The optimizer builds the month, and the GRD reviews, adjusts "
+             "and publishes it."),
+        ui.tags.ul(ui.tags.li("No back-to-back nights, and at most 3 in a week"),
+                   ui.tags.li("Weekday and weekend nights shared evenly, carried month to month"),
+                   ui.tags.li("Every rule checked again before a change is published")),
+        ui.div(*cells, class_="mini-cal", aria_hidden="true"),
+        class_="auth-brand",
+    )
 
 
 def join_staff_ui(link):
@@ -199,11 +242,14 @@ def reset_ui():
 def grd_ui(w):
     teams = [t for t in READY_TEAMS if t["id"] in w.team_ids]
     areas = [a for a in AREA_ORDER if any(t["area"] == a for t in teams)]
+    first_area = "East Campus" if "East Campus" in areas else (areas[0] if areas else None)
+    # Filled here as well as on area change: after sign-out and back in, the area keeps its value, so the
+    # change effect does not fire again.
+    first_staffs = {t["id"]: t["name"] for t in teams if t["area"] == first_area}
     build = ui.layout_sidebar(
         ui.sidebar(
-            ui.input_select("area", "Area", areas,
-                            selected="East Campus" if "East Campus" in areas else (areas[0] if areas else None)),
-            ui.input_select("staff", "Staff", {}),
+            ui.input_select("area", "Area", areas, selected=first_area),
+            ui.input_select("staff", "Staff", first_staffs, selected=next(iter(first_staffs), None)),
             ui.input_select("month", "Month", MONTH_CHOICES, selected="2026-11"),
             ui.output_ui("staff_card"),
             ui.h6("Availability submissions", class_="mt-2"),
@@ -214,17 +260,19 @@ def grd_ui(w):
             width=320,
         ),
         ui.div(
-            ui.input_action_button("run", "Run optimization", class_="btn-primary"),
-            ui.input_action_button("explain", "Write AI summary (Groq)", class_="btn-outline-secondary"),
+            ui.input_action_button("run", "Run optimization", class_="btn-primary",
+                                   data_busy_label="Optimizing…", data_busy_target="#calendar"),
+            ui.input_action_button("explain", "Write AI summary", class_="btn-outline-secondary",
+                                   data_busy_label="Writing summary…", data_busy_target="#note"),
             ui.input_action_button("publish", "Publish", class_="btn-success"),
-            class_="d-flex gap-2 mb-2",
+            class_="d-flex flex-wrap gap-2 mb-2",
         ),
         ui.output_ui("status"),
         ui.navset_card_underline(
             ui.nav_panel("Schedule", ui.output_ui("calendar"), ui.output_ui("holds_form"), ui.output_ui("holds_list"),
                          ui.output_ui("edit_box"), ui.output_ui("edit_history"),
                          ui.output_ui("fairness_head"),
-                         ui.output_data_frame("fairness"), ui.output_ui("checks")),
+                         ui.output_ui("fairness"), ui.output_ui("checks")),
             ui.nav_panel("AI summary", ui.output_ui("note")),
             ui.nav_panel("Availability (all RAs)", ui.output_ui("availability")),
             ui.nav_panel("Fairness so far", ui.output_ui("start_box"), ui.output_ui("start_preview")),
@@ -380,8 +428,10 @@ def server(input, output, session):
         w = who()
         if w is None:
             return None
-        role = {"admin": "Admin", "grd": "GRD", "ra": f"RA · {w.ra_name}"}[w.role]
-        return ui.span(f"{w.name or w.email} · {role}", ui.input_action_link("sign_out", "Sign out"), class_="who")
+        name = (w.ra_name if w.role == "ra" else w.name) or w.email
+        role = {"admin": "Admin", "grd": "GRD", "ra": "RA"}[w.role]
+        return ui.span(ui.span(name, class_="who-name"), ui.span(role, class_="who-role"),
+                       ui.input_action_link("sign_out", "Sign out"), class_="who")
 
     @render.ui
     def page():
@@ -390,18 +440,18 @@ def server(input, output, session):
             return grd_ui(w) if w.is_grd else ra_ui(w)
         lk = link()
         if lk is None:
-            return signin_ui()
+            return auth_page(signin_ui())
         kind, _, details = lk
         if details is None:
-            return signin_ui(ui.div("This link has expired, was turned off, or was already used. Ask your GRD for a "
-                                    "new one, or sign in below.", class_="alert alert-warning py-2"))
+            return auth_page(signin_ui(ui.div("This link has expired, was turned off, or was already used. Ask your GRD "
+                                              "for a new one, or sign in below.", class_="alert alert-warning py-2")))
         if kind == "reset" and details["kind"] == "reset":
-            return reset_ui()
+            return auth_page(reset_ui())
         if kind == "join" and details["kind"] == "staff":
-            return join_staff_ui(details)
+            return auth_page(join_staff_ui(details))
         if kind == "join" and details["kind"] == "grd":
-            return join_grd_ui(details)
-        return signin_ui()
+            return auth_page(join_grd_ui(details))
+        return auth_page(signin_ui())
 
     @render.ui
     def auth_msg():
@@ -580,18 +630,19 @@ def server(input, output, session):
         target = st["target"]
         head = f"{st['done']} of {st['total']} submitted" + (f", due {target:%a %b %d}" if target
                                                              else ", no target date set")
+        colors = ra_colors([x["ra"] for x in st["rows"]])        # roster order, as on the calendar
         items = []
         for x in st["rows"]:
             if x["submitted"]:
                 tag = ("demo data" if x["source"] == "demo" else
                        f"entered by GRD {x['when']}" if x["source"] == "grd" else f"submitted {x['when']}")
-                extra = ui.span(" late", class_="text-warning-emphasis fw-semibold") if x["late"] else None
-                items.append(ui.tags.li(f"{x['ra']}: {tag}", extra))
+                state = ui.span(tag, ui.span(" late", class_="text-warning-emphasis fw-semibold") if x["late"] else None,
+                                class_="state")
             else:
-                items.append(ui.tags.li(f"{x['ra']}: ", ui.span("overdue" if x["overdue"] else "not yet",
-                                                               class_="text-danger fw-semibold" if x["overdue"]
-                                                               else "text-muted")))
-        return ui.div(ui.tags.small(ui.strong(head)), ui.tags.ul(*items, class_="small ps-3 mb-2"))
+                state = ui.span("overdue" if x["overdue"] else "not yet",
+                                class_="state text-danger fw-semibold" if x["overdue"] else "state")
+            items.append(ui.tags.li(ui.span(ui.HTML(tick(colors[x["ra"]])), x["ra"], class_="name"), state))
+        return ui.div(ui.div(head, class_="sub-head"), ui.tags.ul(*items, class_="sub-list"))
 
     # GRD enters availability for an RA (for example one who sent it by text or can't sign in)
     @reactive.effect
@@ -723,28 +774,31 @@ def server(input, output, session):
     def status():
         s = shown()
         if not s:
-            return ui.p(ui.span("No schedule yet", class_="status-pill none"), " Press Run optimization.")
+            return ui.p(ui.span("No schedule yet", class_="status-pill none"))
         pill = ui.span("Draft, not published" if s["status"] == "draft" else f"Published {s.get('published_at', '')}",
                        class_=f"status-pill {s['status']}")
         carried = s.get("carried_from")
-        carry = ("Starting point entered by the GRD" if carried == START
-                 else f"Carry-forward from {month_label(carried)}" if carried
-                 else "No carry-forward (previous month not published)")
+        carry = ("starting from the counts the GRD entered" if carried == START
+                 else f"fairness carried forward from {month_label(carried)}" if carried
+                 else "no carry-forward, since the previous month isn't published")
         unc = sum(s["result"]["uncovered"].values())
         cover = "every night covered" if not unc else f"{unc} RA-nights uncovered"
         stale = (ui.span(" Locks changed: press Run optimization to apply them.", class_="text-danger fw-semibold")
                  if s["status"] == "draft" and holds_pending() else None)
         n_edits = len(s["result"].get("edits", []))
-        edited = f" · edited {n_edits} time{'s' if n_edits != 1 else ''}" if n_edits else ""
+        edited = f", edited {n_edits} time{'s' if n_edits != 1 else ''}" if n_edits else ""
         unsaved = (ui.span(f" Unsaved changes on {len(s['changed'])} night{'s' if len(s['changed']) != 1 else ''}.",
                            class_="text-danger fw-semibold") if s.get("editing") else None)
-        return ui.p(pill, f" {month_label(input.month())} · {cover} · {carry}{edited}", stale, unsaved)
+        return ui.p(pill, f" {month_label(input.month())}: {cover}, {carry}{edited}.", stale, unsaved)
 
     @render.ui
     def calendar():
         s = shown()
         if not s:
-            return ui.p("The draft calendar appears here.", class_="text-muted")
+            return ui.div(ui.p(f"No draft for {month_label(input.month())} yet.", class_="fw-semibold mb-1"),
+                          ui.p("Press Run optimization to build one from the availability your RAs submitted. "
+                               "You can lock or block names and run it again as often as you like.",
+                               class_="text-muted mb-0"), class_="empty-cal")
         if s["status"] != "draft":
             return ui.HTML(calendar_html(s["inp"], s["result"]["assignments"], s["result"]["uncovered"],
                                          pickable=True, changed=s.get("changed", ())))
@@ -800,7 +854,7 @@ def server(input, output, session):
             title=f"{ra}, {d:%a %b %d}",
             footer=ui.div(
                 ui.input_action_button("pick_lock", "Lock on duty", class_="btn-primary"),
-                ui.input_action_button("pick_block", "Block from this night", class_="btn-outline-danger"),
+                ui.input_action_button("pick_block", "Block this night", class_="btn-outline-danger"),
                 ui.input_action_button("pick_clear", "Clear", class_="btn-outline-secondary")
                 if now != "on duty in this draft" else None,
                 ui.modal_button("Cancel"),
@@ -1034,23 +1088,32 @@ def server(input, output, session):
     def fairness_head():
         return ui.h6("Fairness by RA", class_="mt-3") if shown() else None
 
-    @render.data_frame
+    @render.ui
     def fairness():
         s = shown()
         req(s)
+        colors = ra_colors(s["inp"].ras)
+
+        def num(v):
+            return ui.tags.td(v, class_="num")
+
         rows = []
         for r in s["inp"].ras:
             row = s["ledger"][r]
-            rows.append({
-                "RA": r,
-                "Weekday": row["count"]["weekday"],
-                "Weekend": row["count"]["weekend"],
-                "Weekday balance": f"{row['balance']['weekday']:+.2f}",
-                "Weekend balance": f"{row['balance']['weekend']:+.2f}",
-                "Preferred granted": f"{row['preferred']} of {row['assigned']}",
-                "Flags": "; ".join(row["flags"]),
-            })
-        return render.DataGrid(pd.DataFrame(rows), width="100%")
+            rows.append(ui.tags.tr(
+                ui.tags.td(ui.HTML(tick(colors[r])), r, class_="ra"),
+                num(row["count"]["weekday"]), num(row["count"]["weekend"]),
+                # a true minus sign, so signed figures line up
+                num(f"{row['balance']['weekday']:+.2f}".replace("-", "−")),
+                num(f"{row['balance']['weekend']:+.2f}".replace("-", "−")),
+                num(f"{row['preferred']} of {row['assigned']}"),
+                ui.tags.td("; ".join(row["flags"]), class_="why"),
+            ))
+        head = ui.tags.tr(ui.tags.th("RA"), *(ui.tags.th(h, class_="num") for h in
+                          ("Weekday", "Weekend", "Weekday balance", "Weekend balance", "Preferred granted")),
+                          ui.tags.th("Flags"))
+        return ui.div(ui.tags.table(ui.tags.thead(head), ui.tags.tbody(*rows), class_="table roster"),
+                      class_="table-responsive")
 
     @render.ui
     def checks():
@@ -1231,11 +1294,11 @@ def server(input, output, session):
     @reactive.effect
     def _pick_choices():
         names = [r["name"] for r in roster_rows() if r["active"]]
-        if names == last_pick_names["names"]:
-            return                                    # unchanged: keep the GRD's current choice
-        last_pick_names["names"] = names
         with reactive.isolate():
             current = input.pick_ra()
+        if names == last_pick_names["names"] and current in names:
+            return                                    # unchanged: keep the GRD's current choice
+        last_pick_names["names"] = names
         ui.update_select("pick_ra", choices=names, selected=current if current in names else (names[0] if names else None))
 
     @render.ui
@@ -1243,7 +1306,8 @@ def server(input, output, session):
         rows = [r for r in roster_rows() if r["active"]]
         if not rows:
             return ui.p("No RAs yet. Add their names below.", class_="text-muted")
-        body = [ui.tags.tr(ui.tags.td(r["name"]),
+        colors = ra_colors(STORE.roster(STORE.team(setup_team())))   # the same colour as on the calendar
+        body = [ui.tags.tr(ui.tags.td(ui.HTML(tick(colors.get(r["name"], "#64748b"))), r["name"], class_="ra"),
                            ui.tags.td(r["email"] if r["user_id"] else ui.span("not joined yet", class_="text-muted")))
                 for r in rows]
         return ui.div(ui.tags.table(ui.tags.thead(ui.tags.tr(ui.tags.th("Name"), ui.tags.th("Signed up as"))),
