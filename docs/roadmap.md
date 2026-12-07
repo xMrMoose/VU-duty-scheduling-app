@@ -9,7 +9,8 @@ The full rules are in [product_definition.md](product_definition.md). Check item
   finished there is something to demo. Merge to `main` only when the app still runs and `python -m pytest -q` passes.
 - **Nothing identifying goes in this repo.** It is public. Real RA names, emails, rosters, schedules and anything about a
   real GRD's schedule stay in `data/private/`, which is gitignored. Staff, hall and area names are fine.
-- **Keys go only in `.env` locally, or in Connect Cloud secret variables.** Never commit a key.
+- **Keys go only in `.env` locally, in Connect Cloud secret variables, or in GitHub repository secrets.** Never
+  commit a key.
 - Work on a branch per phase, then open a pull request and get a quick review from one teammate before merging.
 
 ## Where things stand
@@ -113,16 +114,22 @@ Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the
 - [x] Tests: edits save and carry forward, rule breaks are recorded not refused, bad edits save nothing,
       republishing recalculates later months. 67 pass
 
-## Phase 6: Final deploy and demo run (Tue, by 6 pm)
+## Phase 6: Final deploy (Mon)
 
 - [ ] Add a GitHub Actions job that queries Supabase every few days so the free project doesn't pause
-- [ ] Redeploy, with the Supabase secrets set on Connect Cloud
+      (`.github/workflows/keepalive.yml`; needs the `DATABASE_URL` repository secret)
+- [x] Redeploy, with the Supabase secrets set on Connect Cloud, and check that the live app is running the latest version
+      (Connect Cloud redeploys on every push to `main`; checked Dec 6 that the live page has the Phase 5 code)
+- [ ] Check the live URL by hand: sign in with the demo accounts in [demo_accounts.md](demo_accounts.md) and click through
+
+## Phase 7: Live run (a separate session, by Tue 6 pm)
+
 - [ ] Full run on the live URL, with the three of us as RAs (made-up names, not real RAs): join through the link, submit
       availability, then as GRD run, lock, re-run, write the AI summary, publish and edit
 - [ ] Record the numbers for the report: every night covered, balance gaps, preferred nights granted, and how long the GRD
       steps took compared with 30 to 60 minutes by hand
 
-## Phase 7: Report and presentation (Tue evening)
+## Phase 8: Report and presentation (Tue evening)
 
 - [ ] Update the README and the product definition's build status
 - [ ] Final report and demo: the problem, the model and its priorities, the GenAI check, the comparison with a hand-made
@@ -131,7 +138,7 @@ Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the
 
 ## Cut for time (future work, mention in the report)
 
-- A live month with Good Counsel's real RAs. The demo run above stands in for it.
+- A live month with Good Counsel's real RAs. The Phase 7 live run stands in for it.
 - Yearly reset of balances
 - Bringing other staffs' GRDs and RAs onto the app (their staff data is loaded in Phase 2; this is onboarding the people)
 - An admin screen
@@ -143,6 +150,6 @@ Setup and security notes: [db/README.md](../db/README.md). Demo accounts for the
 |---|---|
 | A | Phases 2 and 3 (database, then sign-in): the critical path |
 | B | Phase 4 (lock and re-run in the model and app, plus the staff sizes), then Phase 5 |
-| C | Phases 1 and 6 (deploy, secrets, keep-alive job), missing inputs, and the report |
+| C | Phases 1 and 6 (deploy, secrets, keep-alive job), Phase 7 (live run), missing inputs, and the report |
 
 Add your names in the table when you claim a part.

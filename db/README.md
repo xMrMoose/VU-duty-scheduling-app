@@ -82,6 +82,15 @@ names, turn its demo fill off, and remember the demo GRD can see every staff tha
   Before any save, the app re-checks that the account still exists, so a removed RA is signed out.
 - After 5 wrong passwords for one email, sign-in for that email pauses for 10 minutes.
 
+## Keeping the free project awake
+
+Supabase pauses a free project after about a week without activity. The GitHub Actions job
+[`.github/workflows/keepalive.yml`](../.github/workflows/keepalive.yml) runs `python db/keepalive.py` every 3 days: one
+read-only query that prints only the number of staffs. It needs the connection string as a repository secret named
+`DATABASE_URL` (GitHub: Settings > Secrets and variables > Actions > New repository secret). To run it right away, open
+the Actions tab, pick **Keep Supabase awake** and press **Run workflow**. If the project does pause, restore it from the
+Supabase dashboard; no data is lost.
+
 ## Tests
 
 `python -m pytest -q` runs the store tests in memory, and also against the database when `DATABASE_URL` is set. The
