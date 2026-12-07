@@ -138,6 +138,10 @@ body::before { content:""; position:fixed; inset:0; z-index:-2; background:url("
 body::after { content:""; position:fixed; inset:0; z-index:-1; background:var(--wash); }
 body { background:transparent; }
 html { background:var(--bg); }
+/* only behind signed-in pages: hidden while the app loads and on sign-in, which has its own campus photo */
+body::before, body::after { opacity:0; }
+body:has(#page > *):not(:has(.auth-scene))::before, body:has(#page > *):not(:has(.auth-scene))::after { opacity:1; }
+html:has(.auth-scene) { background:var(--nova); }
 /* words that sit straight on the photo are white */
 .app-footer { color:rgba(255,255,255,.88) !important; text-shadow:0 1px 6px rgba(0,30,70,.45); }
 .app-footer a { color:#fff; }
