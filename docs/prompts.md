@@ -396,3 +396,37 @@ What happened in this test is written up in [live_test_2026-12-07.md](live_test_
 
 **89.** (7:00 pm)
 > commit and push
+
+## December 7: getting the final version and writing the final report
+
+These prompts were typed in a second Claude Code session, on another team member's computer. Its exact times weren't
+recorded; all were sent on the evening of December 7.
+
+**90.** (evening)
+> hi claude can you please show me the newest version of the repository
+
+**91.** (evening)
+> [a screenshot of VS Code's error "Can't push refs to remote. Try running "Pull" first to integrate your changes."] fix plz
+
+**92.** (evening)
+> another push shouldve just gone through from my teammate can you update my view
+
+**93.** (evening)
+> Perfect. This is the version that I want the final report to be based on. Can you follow the instructions from the final project MGT4170 doc to complete that. There is new information and an example run through of the entire set up process is in a markdown that details all the runs we did as live demo testing. Additionally the original report drafts did not include the prompts. Those are now in the prompts md file. For the AI tools usage, we primarily used claude code, groq for the AI summary feature, the app is hosted on shiny app, we also used the supabase database for managing and storing account information. We will share the repository with our professor so we do not need the code for the final app to be included in the report document.
+
+**94.** (evening)
+> For point 1: The handmade schedules are the schedules from January through November.
+> For point 2: For our live setup from complete scratch account account creation took 5 minutes.
+> For point 3: You can add them to the prompts md file
+>
+> Once these changes have been made, you can commit and push these changes with a short message about the final updates and final report creation.
+
+Answers to Claude's questions:
+
+| Question | Our answer |
+|---|---|
+| How should the report handle the hand-made schedules, which aren't on this computer? | These are in the app |
+| Where exactly in the app are the hand-made schedules? | I'm going to give you screenshots of the hand-made schedules. Once i submit this wait for the image in the chat. You can disregard what I said about point one in my earlier message. Use this new screenshot as the hand-made for comparison |
+
+**95.** (evening)
+> [a screenshot of a GRD's hand-made November 2026 duty calendar, used for the comparison in the final report. It is not reproduced here because it shows real RA names.]
