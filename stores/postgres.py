@@ -477,6 +477,11 @@ class PostgresStore(BaseStore):
                                 "and revoked_at is null and used_at is null"), (invite_id, kind))
             return cur.rowcount == 1
 
+    def delete_invite(self, invite_id, kind):
+        with self.pool.connection() as conn, conn.cursor() as cur:
+            cur.execute(self._q("delete from {s}.invites where id = %s and kind = %s"), (invite_id, kind))
+            return cur.rowcount == 1
+
     def set_grd_teams(self, user_id, team_ids):
         with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             cur.execute(self._q("delete from {s}.grd_staffs where user_id = %s"), (user_id,))

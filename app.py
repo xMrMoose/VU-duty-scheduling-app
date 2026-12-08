@@ -355,6 +355,10 @@ def admin_ui():
             ui.card_header("RA accounts"),
             ui.p("Every RA who has created an account, on every staff. Use this when a staff has no GRD to remove "
                  "an RA's account, for example after removing their GRD.", class_="small text-muted"),
+            ui.div(ui.input_select("admin_ra_area", "Area", {"": "All areas", **{a: a for a in ACCOUNTS.areas()}},
+                                   width="220px"),
+                   ui.input_select("admin_ra_staff", "Staff", {"": "All staffs"}, width="300px"),
+                   class_="d-flex flex-wrap gap-3"),
             ui.output_ui("admin_ras"),
             ui.hr(),
             ui.input_select("admin_pick_ra", "Manage an RA account", {}, width="100%"),
@@ -1790,8 +1794,13 @@ def server(input, output, session):
                                   onclick=f"Shiny.setInputValue('admin_invite_off', {int(i['id'])}, "
                                           "{priority: 'event'})")
                    if i["state"] == "open" else None)
+            delete = ui.tags.button("Delete", type="button", class_="btn btn-sm btn-link text-secondary p-0",
+                                    title="Remove this row. An open link stops working.",
+                                    onclick=f"Shiny.setInputValue('admin_invite_del', {int(i['id'])}, "
+                                            "{priority: 'event'})")
             rows.append(ui.tags.tr(ui.tags.td(fmt_time(i["created_at"])), ui.tags.td(fmt_time(i["expires_at"])),
-                                   ui.tags.td(i["state"]), ui.tags.td(off)))
+                                   ui.tags.td(i["state"]),
+                                   ui.tags.td(ui.div(off, delete, class_="d-flex gap-3"))))
         return ui.tags.table(
             ui.tags.thead(ui.tags.tr(ui.tags.th("Made"), ui.tags.th("Expires"), ui.tags.th("State"), ui.tags.th(""))),
             ui.tags.tbody(*rows), class_="table table-sm roster")
@@ -1803,6 +1812,15 @@ def server(input, output, session):
         if not isinstance(iid, int):
             return
         if admin_action(lambda f: ACCOUNTS.turn_off_grd_invite(f, iid), "GRD invite link turned off."):
+            admin_link.set(None)
+
+    @reactive.effect
+    @reactive.event(input.admin_invite_del)
+    def _admin_invite_del():
+        iid = input.admin_invite_del()
+        if not isinstance(iid, int):
+            return
+        if admin_action(lambda f: ACCOUNTS.delete_grd_invite(f, iid), "GRD invite link deleted."):
             admin_link.set(None)
 
     @render.ui
@@ -1840,11 +1858,26 @@ def server(input, output, session):
     def ra_label(a):
         return a["name"] or "no roster name"
 
+    @reactive.effect
+    @reactive.event(input.admin_ra_area)
+    def _admin_ra_staffs():
+        area = input.admin_ra_area()
+        staffs = ACCOUNTS.area_staffs(area) if area else {}
+        ui.update_select("admin_ra_staff", choices={"": "All staffs", **staffs}, selected="")
+
+    @reactive.calc
+    def admin_ra_shown():
+        """The RA accounts that match the area and staff filters."""
+        area, staff = input.admin_ra_area(), input.admin_ra_staff()
+        return [a for a in admin_ra_overview()
+                if (not area or a["area"] == area) and (not staff or a["team_id"] == staff)]
+
     @render.ui
     def admin_ras():
-        accounts = admin_ra_overview()
+        accounts = admin_ra_shown()
         if not accounts:
-            return ui.p("No RA accounts yet.", class_="small text-muted")
+            return ui.p("No RA accounts yet." if not admin_ra_overview() else "No RA accounts match these filters.",
+                        class_="small text-muted")
 
         def staff(a):
             if not a["staff"]:
@@ -1862,7 +1895,7 @@ def server(input, output, session):
     @reactive.effect
     def _admin_ra_choices():
         ras = {a["user_id"]: f"{ra_label(a)} ({a['staff'] or 'no staff'}), {a['email']}"
-               for a in admin_ra_overview()}
+               for a in admin_ra_shown()}
         with reactive.isolate():
             cur = isolated("admin_pick_ra")
         if list(ras) != admin_ra_last["ids"] or cur not in ras:

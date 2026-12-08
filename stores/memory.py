@@ -268,6 +268,12 @@ class MemoryStore(BaseStore):
                 return True
         return False
 
+    def delete_invite(self, invite_id, kind):
+        self._accounts_init()
+        n = len(self._invites)
+        self._invites = [i for i in self._invites if not (i["id"] == invite_id and i["kind"] == kind)]
+        return len(self._invites) < n
+
     def set_grd_teams(self, user_id, team_ids):
         self._accounts_init()
         if user_id in self._grd:

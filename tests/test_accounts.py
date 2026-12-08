@@ -331,3 +331,28 @@ def test_replacing_an_ra_gives_the_new_ra_a_one_time_link_for_the_spot(svc):
     other = make_grd(svc, teams=(SHEEHAN,), email="other@example.com")
     with pytest.raises(PermissionError):
         svc.replace_ra(other, DEMO, "Brooke", "Hugo")                   # not their staff
+
+
+def test_admin_deletes_grd_invite_rows(svc):
+    uid, _ = svc.create_admin("admin@example.com")
+    admin = svc.identity(uid)
+    open_token, used_token = svc.admin_grd_invite(admin), svc.admin_grd_invite(admin)
+    grd = svc.join_grd(used_token, "g@example.com", PW, PW, staff=SHEEHAN, name="Gail")
+    ids = {i["state"]: i["id"] for i in svc.grd_overview(admin)["invites"]}
+    assert svc.delete_grd_invite(admin, ids["used"])
+    assert svc.identity(grd.user_id).team_ids == (SHEEHAN,)            # the GRD who joined with it stays
+    assert svc.delete_grd_invite(admin, ids["open"])
+    assert svc.read_link(open_token) is None                            # an open link stops working
+    assert svc.grd_overview(admin)["invites"] == []
+    assert not svc.delete_grd_invite(admin, ids["open"])                # already gone
+    with pytest.raises(PermissionError):
+        svc.delete_grd_invite(grd, ids["open"])
+
+
+def test_admin_ra_list_carries_each_accounts_area(svc):
+    uid, _ = svc.create_admin("admin@example.com")
+    admin = svc.identity(uid)
+    grd = make_grd(svc)
+    svc.join_staff(svc.create_staff_invite(grd, DEMO), "Ana", "ana@example.com", PW, PW)
+    (row,) = svc.ra_overview(admin)
+    assert (row["area"], row["team_id"]) == ("Demo Campus", DEMO)

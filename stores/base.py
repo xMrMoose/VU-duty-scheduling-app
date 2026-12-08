@@ -349,6 +349,10 @@ class BaseStore:
         """Turn off one unused link of this kind. False if it was already used or turned off."""
         raise NotImplementedError
 
+    def delete_invite(self, invite_id: int, kind: str) -> bool:
+        """Delete one link of this kind, whatever its state; an open link stops working. False if there's none."""
+        raise NotImplementedError
+
     def set_grd_teams(self, user_id: str, team_ids: list[str]) -> None:
         """Replace the staffs a GRD runs."""
         raise NotImplementedError

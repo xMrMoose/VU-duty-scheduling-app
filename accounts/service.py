@@ -407,7 +407,7 @@ class AccountService:
         out = []
         for a in self.store.ra_accounts():
             t = teams.get(a["team_id"])
-            out.append({**a, "staff": f"{t['name']} ({t['area']})" if t else None})
+            out.append({**a, "staff": f"{t['name']} ({t['area']})" if t else None, "area": t["area"] if t else None})
         return out
 
     def admin_remove_ra(self, who: Identity, user_id: str, off_roster: bool = False) -> None:
@@ -424,6 +424,12 @@ class AccountService:
     def turn_off_grd_invite(self, who: Identity, invite_id: int) -> bool:
         self._require_admin(who)
         return self.store.revoke_invite(invite_id, "grd")
+
+    def delete_grd_invite(self, who: Identity, invite_id: int) -> bool:
+        """Delete a GRD invite link from the admin's list (an open one stops working). GRDs who joined with it keep
+        their accounts."""
+        self._require_admin(who)
+        return self.store.delete_invite(invite_id, "grd")
 
     def set_grd_staff(self, who: Identity, user_id: str, staff: str) -> None:
         """The admin moves a GRD to a different staff."""

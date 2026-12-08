@@ -385,3 +385,14 @@ What happened in this test is written up in [live_test_2026-12-07.md](live_test_
 
 **86.** (6:37 pm)
 > no nede to move them right now its ok, commit and change recent changes
+
+**87.** (6:53 pm)
+> can you pull before we continue to make edits, carl recently made edits
+
+## December 7: tidying the Admin tab
+
+**88.** (6:55 pm)
+> in the admin folder the the invite link to GRD we shoul dbe able to delete a row in there just so theres not as much clutter, also as the admin only in the RA accounts page you shoul dbe able to filter by staff and area, this won't affect GRDs as they can only see their staff also change the deme recordings to demo recordings please
+
+**89.** (7:00 pm)
+> commit and push
