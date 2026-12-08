@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RA Duty Scheduler — Final Presentation</title>
+
+<!-- =========================================================
+     FONTS
+     Big Shoulders Display = collegiate display headings
+     Instrument Sans       = body copy
+     JetBrains Mono        = labels, numbers, kickers
+     ========================================================= -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+
+<style>
+/* ===========================================
+   THEME TOKENS
+   Change these to restyle the whole deck.
+   Navy + light blue echo the Villanova "V" and the app itself.
+   =========================================== */
+:root {
+    --navy-950: #050f26;
+    --navy-900: #0a1f44;
+    --navy-850: #0d2652;
+    --navy-800: #12306a;
+    --vu-blue: #48b8e8;          /* the light-blue stripe in the V */
+    --vu-blue-soft: rgba(72, 184, 232, 0.16);
+    --gold: #f2b544;
+    --coral: #ef7a85;
+    --ink: #f4f6fa;
+    --ink-2: rgba(244, 246, 250, 0.74);
+    --ink-3: rgba(244, 246, 250, 0.52);
+    --line: rgba(244, 246, 250, 0.14);
+    /* chart series (validated: CVD-safe on the navy surface) */
+    --c-opt: #3aa6dc; --c-ncf: #c4921f; --c-hand: #e4607e;
+    --card: rgba(255, 255, 255, 0.045);
+
+    --font-display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+    --font-body: 'Instrument Sans', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+
+    --pad-x: 120px;
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    --dur: 0.8s;
+
+    --stage-bg: #02081a;
+    --slide-bg: var(--navy-900);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* ===========================================
+   FIXED 16:9 STAGE (viewport-base.css, included in full)
+   =========================================== */
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--stage-bg, #000); }
+.deck-viewport { position: fixed; inset: 0; overflow: hidden; background: var(--stage-bg, #000); }
+.deck-stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform-origin: 0 0; background: var(--slide-bg, #fff); }
+.slide { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; display: block; visibility: hidden; opacity: 0; pointer-events: none; background: var(--slide-bg, #fff); }
+.slide.active, .slide.visible { visibility: visible; opacity: 1; pointer-events: auto; z-index: 1; }
+img, video, canvas, svg { max-width: 100%; max-height: 100%; }
+.deck-controls { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 1000; }
+@media print {
+    html, body { width: 1920px; height: auto; overflow: visible; background: #fff; }
+    .deck-viewport { position: static; overflow: visible; background: #fff; }
+    .deck-stage { position: static; width: auto; height: auto; transform: none !important; background: none; }
+    .slide { position: relative; display: block !important; visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; width: 1920px; height: 1080px; break-after: page; page-break-after: always; }
+    .slide:last-child { break-after: auto; page-break-after: auto; }
+    .deck-controls { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.2s !important; }
+}
+
+/* ===========================================
+   BASE TYPOGRAPHY + SLIDE ATMOSPHERE
+   =========================================== */
+body { font-family: var(--font-body); color: var(--ink); -webkit-font-smoothing: antialiased; }
+
+.slide {
+    transition: opacity 0.5s ease, visibility 0.5s;
+    background:
+        radial-gradient(1200px 700px at 85% 10%, rgba(72, 184, 232, 0.10), transparent 60%),
+        radial-gradient(900px 700px at 0% 100%, rgba(18, 48, 106, 0.9), transparent 70%),
+        var(--navy-900);
+}
+/* faint blueprint grid: schedules are grids */
+.slide.grid-bg::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image:
+        linear-gradient(var(--line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 96px 96px;
+    opacity: 0.22;
+    mask-image: radial-gradient(1400px 900px at 70% 40%, #000 20%, transparent 80%);
+}
+
+/* The signature device: the light-blue diagonal stripe from the V */
+.stripe {
+    position: absolute; width: 46px; height: 1700px;
+    background: var(--vu-blue);
+    transform-origin: top left;
+    pointer-events: none;
+    opacity: 0.95;
+}
+
+/* Slide chrome: app-style wordmark + page counter */
+.chrome {
+    position: absolute; left: var(--pad-x); right: var(--pad-x); top: 56px;
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--font-mono); font-size: 18px; letter-spacing: 0.18em;
+    color: var(--ink-3); text-transform: uppercase; z-index: 3;
+}
+.chrome .mark { display: flex; align-items: center; gap: 14px; color: var(--ink-2); }
+.chrome .mark::before { content: ""; width: 4px; height: 22px; background: var(--vu-blue); }
+
+.kicker {
+    font-family: var(--font-mono); font-size: 22px; font-weight: 500;
+    letter-spacing: 0.2em; text-transform: uppercase; color: var(--vu-blue);
+    margin-bottom: 22px;
+}
+h1, h2, h3 { font-family: var(--font-display); font-weight: 800; text-transform: uppercase; line-height: 0.92; letter-spacing: 0.005em; }
+h2 { font-size: 86px; max-width: 1500px; }
+h2 em { font-style: normal; color: var(--vu-blue); }
+
+.content { position: absolute; left: var(--pad-x); right: var(--pad-x); top: 150px; bottom: 90px; z-index: 2; }
+
+/* ===========================================
+   REVEAL ANIMATIONS (triggered by .visible)
+   =========================================== */
+.reveal { opacity: 0; transform: translateY(34px); transition: opacity var(--dur) var(--ease-out-expo), transform var(--dur) var(--ease-out-expo); }
+.reveal-x { opacity: 0; transform: translateX(-40px); transition: opacity var(--dur) var(--ease-out-expo), transform var(--dur) var(--ease-out-expo); }
+.reveal-zoom { opacity: 0; transform: scale(0.96); transition: opacity 1s var(--ease-out-expo), transform 1s var(--ease-out-expo); }
+.slide.visible .reveal, .slide.visible .reveal-x, .slide.visible .reveal-zoom { opacity: 1; transform: none; }
+.d1 { transition-delay: 0.08s !important; } .d2 { transition-delay: 0.18s !important; }
+.d3 { transition-delay: 0.28s !important; } .d4 { transition-delay: 0.38s !important; }
+.d5 { transition-delay: 0.48s !important; } .d6 { transition-delay: 0.58s !important; }
+.d7 { transition-delay: 0.68s !important; } .d8 { transition-delay: 0.78s !important; }
+
+.stripe.reveal-stripe { clip-path: inset(0 0 100% 0); transition: clip-path 1.2s var(--ease-out-expo) 0.15s; }
+.slide.visible .stripe.reveal-stripe { clip-path: inset(0 0 0 0); }
+
+/* ===========================================
+   SLIDE 1 — TITLE
+   =========================================== */
+.title-slide .photo {
+    position: absolute; inset: 0;
+    background: url('assets/campus.jpg') center 40% / cover no-repeat;
+    filter: saturate(0.6);
+    transform: scale(1.06);
+    transition: transform 9s ease-out;
+}
+.title-slide.visible .photo { transform: scale(1); }
+.title-slide .tint {
+    position: absolute; inset: 0;
+    background:
+        linear-gradient(90deg, rgba(5, 15, 38, 0.97) 0%, rgba(10, 31, 68, 0.9) 45%, rgba(10, 31, 68, 0.55) 75%, rgba(10, 31, 68, 0.35) 100%),
+        linear-gradient(0deg, rgba(5, 15, 38, 0.85), transparent 40%);
+}
+.title-slide .stripe { left: 1390px; top: -120px; transform: rotate(-21deg); }
+.title-slide .stripe.two { left: 1470px; width: 18px; opacity: 0.55; }
+.title-block { position: absolute; left: var(--pad-x); top: 130px; width: 1200px; z-index: 2; }
+.title-block .logo { width: 100px; margin-bottom: 34px; filter: drop-shadow(0 8px 24px rgba(0,0,0,.4)); }
+.title-block h1 { font-size: 205px; line-height: 0.84; font-weight: 900; }
+.title-block h1 span { display: block; color: var(--vu-blue); }
+.title-block .sub { font-size: 38px; color: var(--ink-2); margin-top: 30px; max-width: 980px; line-height: 1.25; }
+.team {
+    position: absolute; left: var(--pad-x); bottom: 92px; z-index: 2;
+    display: flex; gap: 0; align-items: stretch;
+}
+.team .person { padding: 0 40px; border-left: 2px solid var(--line); }
+.team .person:first-child { padding-left: 0; border-left: 0; }
+.team .name { font-family: var(--font-display); font-size: 46px; font-weight: 700; text-transform: uppercase; }
+.team .role { font-family: var(--font-mono); font-size: 16px; letter-spacing: 0.16em; color: var(--ink-3); text-transform: uppercase; margin-top: 6px; }
+.credit { position: absolute; right: 40px; bottom: 26px; font-size: 14px; color: var(--ink-3); z-index: 2; font-family: var(--font-mono); }
+
+/* ===========================================
+   SLIDE 2 — PROBLEM
+   =========================================== */
+.problem-grid { display: grid; grid-template-columns: 620px 1fr; gap: 100px; margin-top: 46px; }
+.stat { padding: 14px 0 16px 34px; border-left: 4px solid var(--vu-blue); margin-bottom: 26px; }
+.stat .num { font-family: var(--font-display); font-size: 100px; font-weight: 800; line-height: 0.9; }
+.stat .num small { font-size: 56px; color: var(--ink-2); margin-left: 8px; }
+.stat .lbl { font-size: 26px; color: var(--ink-2); margin-top: 6px; line-height: 1.3; }
+.rules-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 38px 52px 40px; }
+.rules-card .head { font-family: var(--font-mono); font-size: 20px; letter-spacing: 0.16em; color: var(--ink-3); text-transform: uppercase; margin-bottom: 26px; }
+.rule { display: grid; grid-template-columns: 64px 1fr; align-items: center; padding: 15px 0; border-bottom: 1px solid var(--line); font-size: 28px; line-height: 1.25; }
+.rule:last-of-type { border-bottom: 0; }
+.rule .n { font-family: var(--font-mono); font-size: 22px; color: var(--vu-blue); }
+.rules-card .kicker-line { margin-top: 16px; padding-top: 22px; border-top: 2px solid var(--vu-blue); font-size: 28px; color: var(--ink); line-height: 1.3; }
+.rules-card .kicker-line b { color: var(--vu-blue); font-weight: 600; }
+
+/* ===========================================
+   SLIDE 3 — SOLUTION FLOW
+   =========================================== */
+.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 30px; margin-top: 78px; position: relative; }
+.step {
+    position: relative; background: var(--card); border: 1px solid var(--line);
+    border-radius: 18px; padding: 44px 40px 40px; min-height: 420px;
+    display: flex; flex-direction: column;
+}
+.step .idx { font-family: var(--font-display); font-size: 110px; font-weight: 900; color: var(--vu-blue); line-height: 0.8; }
+.step h3 { font-size: 52px; margin: 26px 0 18px; }
+.step p { font-size: 26px; line-height: 1.38; color: var(--ink-2); }
+.step .tag { margin-top: auto; padding-top: 22px; font-family: var(--font-mono); font-size: 17px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); }
+.step:not(:last-child)::after {
+    content: ""; position: absolute; right: -24px; top: 92px; width: 18px; height: 18px;
+    border-top: 3px solid var(--vu-blue); border-right: 3px solid var(--vu-blue);
+    transform: rotate(45deg); z-index: 3;
+}
+.step.ai { border-color: rgba(72, 184, 232, 0.45); background: var(--vu-blue-soft); }
+.next-cue {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--font-mono); font-size: 21px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3);
+}
+.next-cue .play { display: flex; align-items: center; gap: 16px; color: var(--vu-blue); }
+.next-cue .play i {
+    width: 0; height: 0; border-left: 18px solid var(--vu-blue);
+    border-top: 11px solid transparent; border-bottom: 11px solid transparent;
+    animation: nudge 1.6s ease-in-out infinite;
+}
+@keyframes nudge { 50% { transform: translateX(6px); } }
+
+/* ===========================================
+   SLIDE 4 — DEMO VIDEO (full bleed)
+   =========================================== */
+.video-slide { background: #000; }
+.video-slide video { position: absolute; inset: 0; width: 1920px; height: 1080px; object-fit: contain; background: #000; max-width: none; max-height: none; }
+.video-slide.idle { cursor: none; }
+.vctrl {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 6;
+    display: flex; align-items: center; gap: 30px;
+    padding: 90px 60px 40px;
+    background: linear-gradient(180deg, transparent, rgba(2, 8, 26, 0.88));
+    transition: opacity 0.35s ease;
+}
+.video-slide.idle .vctrl { opacity: 0; pointer-events: none; }
+.vbtn {
+    flex: none; width: 76px; height: 76px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--vu-blue); display: grid; place-items: center;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); transition: transform 0.15s;
+}
+.vbtn:hover { transform: scale(1.06); }
+/* play triangle (default) */
+.vbtn::before { content: ""; margin-left: 7px; border-left: 26px solid var(--navy-950); border-top: 16px solid transparent; border-bottom: 16px solid transparent; }
+/* pause bars while playing */
+.vbtn.playing::before { margin-left: 0; width: 8px; height: 30px; border: 0; background: var(--navy-950); box-shadow: 15px 0 0 var(--navy-950); transform: translateX(-7px); }
+.vtime { flex: none; min-width: 200px; font-family: var(--font-mono); font-size: 26px; color: var(--ink); letter-spacing: 0.02em; }
+.vtime span:last-child { color: var(--ink-3); }
+.vtrack { position: relative; flex: 1; height: 48px; cursor: pointer; touch-action: none; outline: none; }
+.vtrack .rail, .vtrack .buf, .vtrack .fill {
+    position: absolute; left: 0; top: 50%; height: 10px; margin-top: -5px; border-radius: 5px;
+    transition: height 0.15s, margin-top 0.15s;
+}
+.vtrack .rail { right: 0; background: rgba(255, 255, 255, 0.2); }
+.vtrack .buf { width: 0; background: rgba(255, 255, 255, 0.28); }
+.vtrack .fill { width: 0; background: var(--vu-blue); }
+.vtrack:hover .rail, .vtrack:hover .buf, .vtrack:hover .fill, .vtrack.drag .rail, .vtrack.drag .buf, .vtrack.drag .fill { height: 14px; margin-top: -7px; }
+.vtrack .knob {
+    position: absolute; top: 50%; left: 0; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%;
+    background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); transition: transform 0.15s;
+}
+.vtrack:hover .knob, .vtrack.drag .knob { transform: scale(1.2); }
+.vtip {
+    position: absolute; bottom: 52px; left: 0; transform: translateX(-50%);
+    font-family: var(--font-mono); font-size: 22px; color: var(--navy-950); background: #fff;
+    padding: 6px 12px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity 0.12s; white-space: nowrap;
+}
+.vtrack:hover .vtip, .vtrack.drag .vtip { opacity: 1; }
+.video-slide .vplay {
+    position: absolute; inset: 0; display: none; place-items: center; z-index: 4;
+    background: rgba(5, 15, 38, 0.55); cursor: pointer;
+}
+.video-slide.paused .vplay { display: grid; }
+.vplay .btn {
+    width: 168px; height: 168px; border-radius: 50%; background: var(--vu-blue);
+    display: grid; place-items: center; box-shadow: 0 20px 60px rgba(0,0,0,.5);
+}
+.vplay .btn::before { content: ""; margin-left: 14px; border-left: 54px solid var(--navy-950); border-top: 32px solid transparent; border-bottom: 32px solid transparent; }
+.vplay .hint { position: absolute; top: 640px; font-family: var(--font-mono); font-size: 20px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
+
+/* ===========================================
+   SHARED — SCREENSHOT FRAMES
+   =========================================== */
+.shot {
+    position: relative; border-radius: 14px; overflow: hidden;
+    background: #fff;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255,255,255,0.12);
+}
+.shot img { display: block; width: 100%; height: auto; max-width: none; max-height: none; }
+.shot .bar {
+    height: 34px; background: #0b2a5b; display: flex; align-items: center; gap: 9px; padding: 0 16px;
+}
+.shot .bar i { width: 11px; height: 11px; border-radius: 50%; background: rgba(255,255,255,0.28); }
+.shot .bar span { margin-left: 14px; font-family: var(--font-mono); font-size: 14px; letter-spacing: 0.12em; color: rgba(255,255,255,0.7); text-transform: uppercase; }
+.caption { font-family: var(--font-mono); font-size: 18px; letter-spacing: 0.08em; color: var(--ink-3); margin-top: 18px; }
+
+/* ===========================================
+   SLIDE 5 — THE MODEL
+   =========================================== */
+.model-grid { display: grid; grid-template-columns: 720px 1fr; gap: 80px; margin-top: 52px; }
+.mini-head { font-family: var(--font-mono); font-size: 19px; letter-spacing: 0.16em; color: var(--ink-3); text-transform: uppercase; margin-bottom: 18px; }
+.hard { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; margin-bottom: 40px; }
+.hard div { font-size: 23px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); line-height: 1.25; }
+.ladder { counter-reset: lad; }
+.ladder li {
+    list-style: none; display: flex; align-items: baseline; gap: 0;
+    padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 27px;
+}
+.ladder li::before { counter-increment: lad; content: counter(lad); flex: 0 0 50px; font-family: var(--font-display); font-size: 38px; font-weight: 800; color: var(--vu-blue); }
+.ladder li span { color: var(--ink-3); font-size: 21px; margin-left: 14px; }
+.ladder li.key { color: var(--ink); }
+.ladder li.key b { color: var(--vu-blue); font-weight: 600; }
+.lex-note { font-size: 22px; color: var(--ink-3); margin-top: 18px; line-height: 1.35; }
+.pull {
+    margin-top: 38px; font-family: var(--font-display); font-size: 50px; font-weight: 700;
+    text-transform: uppercase; line-height: 1; color: var(--ink);
+}
+.pull em { font-style: normal; color: var(--vu-blue); }
+
+/* ===========================================
+   SLIDE 6 — FAIRNESS
+   =========================================== */
+.fair-wrap { position: relative; margin-top: 46px; width: 1180px; }
+.fair-wrap .hl {
+    position: absolute; left: -10px; right: -10px; border: 4px solid var(--gold);
+    border-radius: 10px; box-shadow: 0 0 0 9999px rgba(5, 15, 38, 0.0);
+    pointer-events: none;
+}
+.fair-side { position: absolute; right: 0; top: 300px; width: 400px; }
+.fstat { padding: 18px 0 22px; border-bottom: 1px solid var(--line); }
+.fstat .v { font-family: var(--font-display); font-size: 80px; font-weight: 800; line-height: 0.9; }
+.fstat .v.gold { color: var(--gold); }
+.fstat .v.blue { color: var(--vu-blue); }
+.fstat .t { font-size: 23px; color: var(--ink-2); margin-top: 8px; line-height: 1.3; }
+.formula {
+    display: inline-flex; gap: 14px; align-items: center; margin-top: 30px;
+    font-family: var(--font-mono); font-size: 23px; color: var(--ink);
+    padding: 16px 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+}
+.formula b { color: var(--vu-blue); font-weight: 500; }
+
+/* ===========================================
+   SLIDE 7 — GENAI PIPELINE
+   =========================================== */
+.pipe { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; margin-top: 44px; }
+.pnode { position: relative; padding: 24px 28px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.pnode .k { font-family: var(--font-mono); font-size: 16px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--vu-blue); }
+.pnode .h { font-family: var(--font-display); font-size: 38px; font-weight: 800; text-transform: uppercase; margin: 8px 0 6px; line-height: 0.95; }
+.pnode .s { font-size: 21px; color: var(--ink-2); line-height: 1.3; }
+.pnode:not(:last-child)::after {
+    content: ""; position: absolute; right: -17px; top: 50%; width: 12px; height: 12px;
+    border-top: 3px solid var(--vu-blue); border-right: 3px solid var(--vu-blue);
+    transform: translateY(-50%) rotate(45deg);
+}
+.pnode.check { border-color: var(--gold); background: rgba(242, 181, 68, 0.08); }
+.pnode.check .k { color: var(--gold); }
+.genai-shot { margin-top: 40px; width: 1500px; }
+.genai-foot { position: absolute; right: 0; bottom: 0; width: 160px; }
+.devnote { position: absolute; left: 1560px; top: 470px; width: 320px; font-size: 22px; line-height: 1.38; color: var(--ink-2); }
+.devnote b { display: block; font-family: var(--font-mono); font-size: 16px; letter-spacing: 0.16em; color: var(--ink-3); text-transform: uppercase; font-weight: 500; margin-bottom: 10px; }
+.devnote p + p { margin-top: 18px; }
+
+/* ===========================================
+   SLIDE 8 — REAL-SCHEDULE TEST
+   Range charts (min–max nights per RA) + result cards.
+   Data: Final Report §6.7 (a GRD's real Nov 2026 calendar)
+   =========================================== */
+.res-sub { font-size: 28px; color: var(--ink-2); margin-top: 16px; max-width: 1560px; line-height: 1.3; }
+.res-grid { display: grid; grid-template-columns: 1040px 1fr; gap: 64px; margin-top: 36px; }
+.chart-card { position: relative; }
+.chart-title { font-size: 28px; font-weight: 600; }
+.legend { display: flex; gap: 30px; font-size: 19px; color: var(--ink-2); margin-top: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 10px; }
+.legend i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+.rng-head { font-family: var(--font-mono); font-size: 18px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); margin: 26px 0 0; }
+.rng { display: block; overflow: visible; }
+.rng text { font-family: var(--font-mono); fill: var(--ink-3); font-size: 17px; }
+.rng .row { font-family: var(--font-body); font-size: 23px; fill: var(--ink); font-weight: 500; }
+.rng .val { font-family: var(--font-mono); font-size: 21px; fill: var(--ink); font-weight: 700; }
+.rng .even { font-size: 16px; letter-spacing: 0.08em; fill: var(--ink-2); }
+.rng .fade { opacity: 0; transition: opacity 0.7s ease 0.6s; }
+.slide.visible .rng .fade { opacity: 1; }
+
+.rcards { display: grid; gap: 16px; align-content: start; }
+.rcard { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 26px 20px; }
+.rcard .rlab { font-size: 23px; color: var(--ink-2); }
+.rcard .rnum { display: flex; align-items: baseline; gap: 16px; margin-top: 2px; }
+.rcard .rnum b { font-family: var(--font-display); font-size: 70px; font-weight: 800; line-height: 0.95; color: var(--ink); }
+.rcard .rnum span { font-size: 23px; color: var(--ink-3); }
+.rcard .rnote { font-size: 20px; color: var(--ink-3); margin-top: 6px; line-height: 1.35; }
+.rbars { display: grid; gap: 6px; margin-top: 8px; }
+.rbars div { height: 10px; border-radius: 0 5px 5px 0; background: rgba(255,255,255,0.08); overflow: hidden; }
+.rbars i { display: block; height: 100%; width: 0; border-radius: 0 5px 5px 0; transition: width 1.1s var(--ease-out-expo) 0.6s; }
+.rbars i.opt { background: var(--c-opt); }
+.rbars i.hand { background: var(--c-hand); }
+.slide.visible .rbars i { width: var(--w); }
+
+/* honest caveat along the bottom */
+.res-foot {
+    position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 18px; align-items: baseline;
+    border-top: 1px solid var(--line); padding-top: 18px; font-size: 21px; color: var(--ink-2); line-height: 1.35;
+}
+.res-foot b { font-family: var(--font-mono); font-size: 16px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); font-weight: 500; white-space: nowrap; }
+
+/* ===========================================
+   SLIDE 9 — IMPACT
+   =========================================== */
+.impact-grid { display: grid; grid-template-columns: 760px 1fr; gap: 110px; margin-top: 56px; }
+.big-hours { white-space: nowrap; font-family: var(--font-display); font-weight: 900; font-size: 250px; line-height: 0.8; color: var(--vu-blue); }
+.big-hours small { display: block; font-size: 58px; color: var(--ink); font-weight: 800; margin-top: 18px; line-height: 1; }
+.impact-copy { font-size: 28px; line-height: 1.4; color: var(--ink-2); margin-top: 28px; max-width: 700px; }
+.next-list li { list-style: none; display: grid; grid-template-columns: 46px 1fr; padding: 22px 0; border-bottom: 1px solid var(--line); font-size: 29px; line-height: 1.3; }
+.next-list li::before { content: "→"; color: var(--vu-blue); font-family: var(--font-mono); }
+.next-list li span { display: block; font-size: 22px; color: var(--ink-3); margin-top: 4px; }
+.stack {
+    position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 0; align-items: center;
+    border-top: 1px solid var(--line); padding-top: 26px;
+    font-family: var(--font-mono); font-size: 18px; letter-spacing: 0.02em; color: var(--ink-2); white-space: nowrap;
+}
+.stack .lab { color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.16em; margin-right: 22px; }
+.stack span:not(.lab) { padding: 0 17px; border-left: 1px solid var(--line); }
+.stack span:nth-child(2) { border-left: 0; padding-left: 0; }
+
+/* ===========================================
+   SLIDE 10 — CLOSING
+   =========================================== */
+.close-slide .photo { position: absolute; inset: 0; background: url('assets/church-path.webp') center 35% / cover no-repeat; filter: saturate(0.55); }
+.close-slide .tint { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5,15,38,.96) 0%, rgba(10,31,68,.88) 50%, rgba(10,31,68,.45) 100%); }
+.close-slide .stripe { left: 1500px; top: -120px; transform: rotate(-21deg); }
+.close-block { position: absolute; left: var(--pad-x); top: 220px; z-index: 2; }
+.close-block h1 { font-size: 250px; font-weight: 900; line-height: 0.82; }
+.close-block h1 span { color: var(--vu-blue); }
+.links { margin-top: 70px; display: grid; gap: 22px; }
+.links div { display: grid; grid-template-columns: 170px 1fr; align-items: baseline; }
+.links .l { font-family: var(--font-mono); font-size: 19px; letter-spacing: 0.16em; color: var(--ink-3); text-transform: uppercase; }
+.links .u { font-family: var(--font-mono); font-size: 30px; color: var(--ink); }
+.close-team { position: absolute; left: var(--pad-x); bottom: 90px; z-index: 2; font-family: var(--font-display); font-size: 40px; font-weight: 700; text-transform: uppercase; color: var(--ink-2); letter-spacing: 0.02em; }
+.close-team b { color: var(--vu-blue); font-weight: 700; margin: 0 18px; }
+
+/* ===========================================
+   PRESENTER CHROME (outside the stage)
+   Progress bar, timer (T), notes (N), help (?)
+   =========================================== */
+.progress { position: fixed; left: 0; top: 0; height: 3px; background: var(--vu-blue); z-index: 900; transition: width .4s var(--ease-out-expo); }
+.timer {
+    position: fixed; right: 18px; top: 14px; z-index: 950; display: none;
+    font-family: var(--font-mono); font-size: 15px; color: var(--ink); background: rgba(5,15,38,.85);
+    border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px; gap: 14px; align-items: center;
+}
+.timer.show { display: flex; }
+.timer .el { font-size: 18px; font-weight: 700; }
+.timer .pace { color: var(--ink-3); }
+.timer .pace.behind { color: var(--coral); }
+.timer .pace.ahead { color: #7fd99a; }
+.notes {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 950;
+    width: min(1100px, 94vw); max-height: 42vh; overflow: auto; display: none;
+    background: rgba(5, 15, 38, 0.95); border: 1px solid rgba(72,184,232,.4); border-radius: 14px;
+    padding: 18px 24px; color: var(--ink); font-size: 17px; line-height: 1.5;
+}
+.notes.show { display: block; }
+.notes .meta { font-family: var(--font-mono); font-size: 13px; letter-spacing: .12em; color: var(--vu-blue); text-transform: uppercase; margin-bottom: 8px; }
+.help {
+    position: fixed; left: 18px; bottom: 16px; z-index: 950; font-family: var(--font-mono); font-size: 13px;
+    color: var(--ink-3); background: rgba(5,15,38,.8); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
+    transition: opacity .6s; line-height: 1.6;
+}
+.help.hide { opacity: 0; pointer-events: none; }
+
+/* ===========================================
+   INLINE EDITING (E key or top-left hotzone)
+   =========================================== */
+.edit-hotzone { position: fixed; top: 0; left: 0; width: 80px; height: 80px; z-index: 10000; cursor: pointer; }
+.edit-toggle {
+    position: fixed; top: 16px; left: 16px; z-index: 10001; opacity: 0; pointer-events: none; transition: opacity .3s;
+    font-family: var(--font-mono); font-size: 13px; background: var(--vu-blue); color: var(--navy-950);
+    border: 0; border-radius: 8px; padding: 9px 13px; cursor: pointer; font-weight: 700;
+}
+.edit-toggle.show, .edit-toggle.active { opacity: 1; pointer-events: auto; }
+.edit-reset { position: fixed; top: 16px; left: 120px; z-index: 10001; display: none; font-family: var(--font-mono); font-size: 13px; background: rgba(5,15,38,.9); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 9px 13px; cursor: pointer; }
+body.editing .edit-reset { display: block; }
+body.editing [contenteditable="true"] { outline: 2px dashed rgba(72,184,232,.55); outline-offset: 4px; cursor: text; }
+</style>
+</head>
+<body>
+
+<div class="progress" id="progress"></div>
+<div class="timer" id="timer"><span class="el" id="elapsed">0:00</span><span>/ 8:00</span><span class="pace" id="pace"></span></div>
+<div class="notes" id="notes"></div>
+<div class="help" id="help">→ / ← navigate · Space play/pause · J / L skip 10s · N notes · T timer · F fullscreen · E edit</div>
+<div class="edit-hotzone" id="editHotzone"></div>
+<button class="edit-toggle" id="editToggle" title="Edit mode (E)">EDIT</button>
+<button class="edit-reset" id="editReset" title="Discard saved text edits">RESET EDITS</button>
+
+<div class="deck-viewport">
+<main class="deck-stage" id="deckStage">
+
+<!-- =====================================================
+     SLIDE 1 — TITLE                          ~0:10 Colin
+     ===================================================== -->
+<section class="slide title-slide active" data-time="10" data-speaker="Colin"
+  data-notes="Hi, we're Colin, Jonah and Carl. We built the RA Duty Scheduler, an app that makes fair RA duty schedules for Villanova Residence Life in seconds.">
+    <div class="photo"></div><div class="tint"></div>
+    <div class="stripe reveal-stripe"></div><div class="stripe two reveal-stripe"></div>
+    <div class="title-block">
+        <img class="logo reveal d1" src="assets/v-logo.webp" alt="Villanova V">
+        <div class="kicker reveal d2">MGT 4170 · Decision Analytics &amp; AI · Final Project</div>
+        <h1 class="reveal d3">RA Duty<span>Scheduler</span></h1>
+        <p class="sub reveal d4">Fair RA duty schedules, made in seconds instead of an hour.</p>
+    </div>
+    <div class="team reveal d6">
+        <div class="person"><div class="name">Colin Hofmeister</div></div>
+        <div class="person"><div class="name">Jonah Karst</div></div>
+        <div class="person"><div class="name">Carl Soderman</div></div>
+    </div>
+    <div class="credit">Photo: Villanova University panorama by Alertjean, CC BY 3.0, tinted</div>
+</section>
+
+<!-- =====================================================
+     SLIDE 2 — THE PROBLEM                    ~0:30 Colin
+     ===================================================== -->
+<section class="slide grid-bg" data-time="30" data-speaker="Colin"
+  data-notes="Every night, each residence hall needs RAs on duty. About 20 GRDs build these schedules by hand every month. One GRD told us it takes 30 to 60 minutes. Across campus, that's 80 to 160 hours a year. And it's a tough puzzle: cover every night, only use nights RAs can work, no two nights in a row, and no more than three a week. The hardest part is keeping it fair over time. If an RA misses weekends in October, they should make them up later, and nobody tracks that by hand.">
+    <div class="chrome"><div class="mark">RA Duty Scheduler</div><div>02 / 10</div></div>
+    <div class="content">
+        <div class="kicker reveal">01 · The problem</div>
+        <h2 class="reveal d1">Every month, every GRD builds<br>the schedule <em>by hand.</em></h2>
+        <div class="problem-grid">
+            <div>
+                <div class="stat reveal-x d2"><div class="num">30–60<small>min</small></div><div class="lbl">per GRD, every month</div></div>
+                <div class="stat reveal-x d3"><div class="num">~20<small>GRDs</small></div><div class="lbl">running 15 staffs of 151 RAs</div></div>
+                <div class="stat reveal-x d4"><div class="num">80–160<small>hrs</small></div><div class="lbl">of GRD time each school year</div></div>
+            </div>
+            <div class="rules-card reveal d3">
+                <div class="head">Every schedule has to follow these rules</div>
+                <div class="rule"><span class="n">01</span><span>Every night has enough RAs on duty</span></div>
+                <div class="rule"><span class="n">02</span><span>RAs only work nights they can</span></div>
+                <div class="rule"><span class="n">03</span><span>No two nights in a row, no more than 3 a week</span></div>
+                <div class="rule"><span class="n">04</span><span>Weekday and weekend nights shared fairly</span></div>
+                <div class="rule"><span class="n">05</span><span>RAs get the nights they asked for when possible</span></div>
+                <div class="kicker-line">And it has to stay fair <b>month after month</b>. Nobody tracks that by hand.</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- =====================================================
+     SLIDE 3 — WHAT WE BUILT                  ~0:20 Colin
+     ===================================================== -->
+<section class="slide grid-bg" data-time="20" data-speaker="Colin"
+  data-notes="So we built a web app. RAs mark which nights they prefer, can work, or can't. The app builds the schedule and follows every rule. AI writes a short summary, and our code checks it before the GRD sees it. Then the GRD reviews it and publishes. Here's the demo.">
+    <div class="chrome"><div class="mark">RA Duty Scheduler</div><div>03 / 10</div></div>
+    <div class="content">
+        <div class="kicker reveal">02 · What we built</div>
+        <h2 class="reveal d1">RAs say <em>when.</em> The model decides <em>who.</em><br>AI explains <em>why.</em></h2>
+        <div class="flow">
+            <div class="step reveal d2"><div class="idx">1</div><h3>RAs pick nights</h3><p>Each RA marks every night: Preferred, Available or Unavailable.</p><div class="tag">RA view</div></div>
+            <div class="step reveal d3"><div class="idx">2</div><h3>App builds it</h3><p>Follows every rule, stays fair over time, and finishes in seconds.</p><div class="tag">Python · OR-Tools</div></div>
+            <div class="step ai reveal d4"><div class="idx">3</div><h3>AI explains</h3><p>Writes a short summary for the GRD. Code double-checks every name and number.</p><div class="tag">Groq + LangChain</div></div>
+            <div class="step reveal d5"><div class="idx">4</div><h3>GRD publishes</h3><p>Reviews the draft, makes changes if needed, and publishes.</p><div class="tag">GRD view · Shiny</div></div>
+        </div>
+        <div class="next-cue reveal d7"><span>Live online · all 15 staffs set up</span><span class="play"><i></i>Demo</span></div>
+    </div>
+</section>
+
+<!-- =====================================================
+     SLIDE 4 — DEMO VIDEO                     3:43 (video)
+     Space / K / click = play-pause. Arrows still navigate.
+     ===================================================== -->
+<section class="slide video-slide" id="videoSlide" data-time="223" data-speaker="Video"
+  data-notes="The video runs 3:43. Space or the play button pauses it. Drag the bar to skip, or press J / L to jump 10 seconds. Press → when it ends.">
+    <video id="demoVideo" src="assets/final-demo.mp4" poster="assets/video-poster.jpg" preload="auto" playsinline></video>
+    <div class="vplay" id="vplay"><div class="btn"></div><div class="hint">Click or press Space to play</div></div>
+    <!-- Video controls: play/pause, time, scrub bar. Hide while playing; move the mouse to show. -->
+    <div class="vctrl" id="vctrl">
+        <button class="vbtn" id="vbtn" aria-label="Play or pause"></button>
+        <div class="vtime"><span id="vcur">0:00</span> / <span id="vdur">3:43</span></div>
+        <div class="vtrack" id="vtrack" role="slider" aria-label="Video position" tabindex="-1">
+            <div class="rail"></div><div class="buf" id="vbuf"></div><div class="fill" id="vfill"></div>
+            <div class="knob" id="vknob"></div><div class="vtip" id="vtip">0:00</div>
+        </div>
+    </div>
+</section>
+
+<!-- =====================================================
+     SLIDE 5 — HOW IT DECIDES                 ~0:40 Jonah
+     ===================================================== -->
+<section class="slide grid-bg" data-time="40" data-speaker="Jonah"
+  data-notes="Here's how the app decides. First, there are rules it can never break. Then it works through six goals in order: fill every night, keep each month close to even, make up for past months, even out this month, give RAs the nights they asked for, and break any ties. It finishes one goal before starting the next, so a later goal can never undo an earlier one. Simply put: fairness decides how many nights you work, and your preferences decide which nights.">
+    <div class="chrome"><div class="mark">RA Duty Scheduler</div><div>05 / 10</div></div>
+    <div class="content">
+        <div class="kicker reveal">03 · How it works</div>
+        <h2 class="reveal d1">It never <em>breaks a rule.</em></h2>
+        <div class="model-grid">
+            <div>
+                <div class="mini-head reveal d2">Rules it always follows</div>
+                <div class="hard reveal d2">
+                    <div>Every night covered</div><div>Only available nights</div>
+                    <div>No back-to-back nights</div><div>Max 3 nights per week</div>
+                </div>
+                <div class="mini-head reveal d3">Then it works through 6 goals, in order</div>
+                <ol class="ladder reveal d3">
+                    <li>Fill every night</li>
+                    <li>Keep each month close to even</li>
+                    <li class="key"><b>Make up for past months</b> <span>weekends first</span></li>
+                    <li>Even out this month</li>
+                    <li class="key"><b>Give RAs the nights they asked for</b></li>
+                    <li>Break any ties</li>
+                </ol>
+            </div>
+            <div>
+                <div class="shot reveal-zoom d3">
+                    <div class="bar"><i></i><i></i><i></i><span>GRD view · draft, December 2026</span></div>
+                    <img src="assets/shot-calendar.png" alt="Draft December calendar produced by the optimizer">
+                </div>
+                <div class="caption reveal d4">Built with Google OR-Tools · makes a month in about 1 second</div>
+                <div class="pull reveal d5">Fairness decides <em>how many</em> nights.<br>Preferences decide <em>which</em> nights.</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- =====================================================
+     SLIDE 6 — FAIRNESS                       ~0:30 Carl
+     ===================================================== -->
+<section class="slide grid-bg" data-time="30" data-speaker="Carl"
+  data-notes="Fairness works like a running balance: the nights you worked minus your fair share, added up over the year. Look at Diego. Diego came into December 1.33 weekend nights behind, so the app gave Diego 3 weekend nights when an even share was 1.67. In one month, the staff's biggest weekend gap dropped from 2 nights to a third of a night.">
+    <div class="chrome"><div class="mark">RA Duty Scheduler</div><div>06 / 10</div></div>
+    <div class="content">
+        <div class="kicker reveal">04 · Fair over time</div>
+        <h2 class="reveal d1">Miss weekends this month,<br><em>make them up next month.</em></h2>
+        <div class="fair-wrap reveal-zoom d2">
+            <div class="shot">
+                <div class="bar"><i></i><i></i><i></i><span>Fairness by RA · December 2026 (made-up RAs)</span></div>
+                <img src="assets/shot-fairness.png" alt="Fairness table by RA">
+            </div>
+            <div class="hl" id="diegoHL"></div>
+        </div>
+        <div class="formula reveal d4">balance = <b>nights worked</b> − <b>fair share</b>, added up over the year</div>
+        <div class="fair-side">
+            <div class="fstat reveal d3"><div class="v gold">−1.33</div><div class="t">Diego was this many weekend nights behind going into December</div></div>
+            <div class="fstat reveal d4"><div class="v">3 <span style="font-size:44px;color:var(--ink-3)">vs 1.67</span></div><div class="t">So Diego got 3 weekend nights. An even share was 1.67</div></div>
+            <div class="fstat reveal d5"><div class="v blue">2.00 → 0.33</div><div class="t">Biggest weekend gap on the staff, closed in one month</div></div>
+        </div>
+    </div>
+</section>
+
+<!-- =====================================================
+     SLIDE 7 — GENAI                          ~0:30 Carl
+     ===================================================== -->
+<section class="slide grid-bg" data-time="30" data-speaker="Carl"
+  data-notes="AI explains the schedule, but it never makes it. Python gathers the facts from the finished schedule. An AI model writes a short summary. Then our code checks every line: every number has to match, and every name has to be a real RA. If the summary is wrong, the AI gets one more try. If it's wrong again, the GRD never sees it. We also used Claude Code to help build the app.">
+    <div class="chrome"><div class="mark">RA Duty Scheduler</div><div>07 / 10</div></div>
+    <div class="content">
+        <div class="kicker reveal">05 · How we use AI</div>
+        <h2 class="reveal d1">The AI explains the schedule.<br><em>It never makes it.</em></h2>
+        <div class="pipe">
+            <div class="pnode reveal d2"><div class="k">Step 1</div><div class="h">Gather the facts</div><div class="s">Python pulls the numbers from the finished schedule</div></div>
+            <div class="pnode reveal d3"><div class="k">Step 2</div><div class="h">AI writes it up</div><div class="s">An AI model (gpt-oss-20b on Groq) writes a short summary</div></div>
+            <div class="pnode check reveal d4"><div class="k">Step 3</div><div class="h">Check every line</div><div class="s">Code makes sure every name and number is right</div></div>
+            <div class="pnode reveal d5"><div class="k">Step 4</div><div class="h">Show or hide</div><div class="s">If it's wrong twice, the GRD never sees it</div></div>
+        </div>
+        <div class="shot genai-shot reveal-zoom d5">
+            <div class="bar"><i></i><i></i><i></i><span>AI summary tab · passed the fact check</span></div>
+            <img src="assets/shot-summary.png" alt="AI summary of the December draft">
+        </div>
+    </div>
+</section>
+
+<!-- =====================================================
+     SLIDE 8 — DOES IT WORK? (real data)      ~0:40 Jonah
+     Data: Final Report §6.7, Table 6.3 — a GRD's real
+     hand-made November 2026 calendar, RA names removed.
+     ===================================================== -->
+<section class="slide grid-bg" data-time="40" data-speaker="Jonah"
+  data-notes="Does it work? A GRD shared their real, hand-made schedule for November, for a staff of six RAs. We had the app build the same 23 nights. Both schedules covered every night and broke no rules, so the GRD did a good job. The difference is fairness. By hand, weekend nights ranged from 1 to 3 per RA, and three RAs ended up off an even split. The app gave every RA exactly 2 weekend nights, and nobody was off. One caveat: the real calendar didn't record when RAs were available, so the app assumed everyone could work any night. That shows the fairest split possible. Next, we want to run it on a real month with real availability.">
+    <div class="chrome"><div class="mark">RA Duty Scheduler</div><div>08 / 10</div></div>
+    <div class="content">
+        <div class="kicker reveal">06 · Does it work?</div>
+        <h2 class="reveal d1">Same real month, <em>a fairer split.</em></h2>
+        <div class="res-sub reveal d2">A GRD shared their real November 2026 schedule (6 RAs, 23 nights). We had the app build the same month.</div>
+        <div class="res-grid">
+            <div class="chart-card reveal d2">
+                <div class="chart-title">Nights per RA: lowest to highest</div>
+                <div class="legend">
+                    <span><i style="background:var(--c-hand)"></i>GRD's real schedule</span>
+                    <span><i style="background:var(--c-opt)"></i>Our app, same month</span>
+                </div>
+                <div class="rng-head">Weekend nights per RA</div>
+                <svg class="rng" id="rngWeekend" width="1040" height="170" viewBox="0 0 1040 170" role="img" aria-label="Weekend nights per RA: by hand 1 to 3, our app 2 each, even split 2"></svg>
+                <div class="rng-head">Weekday nights per RA</div>
+                <svg class="rng" id="rngWeekday" width="1040" height="170" viewBox="0 0 1040 170" role="img" aria-label="Weekday nights per RA: by hand 2 to 4, our app 2 to 3, even split 2.83"></svg>
+            </div>
+            <div class="rcards">
+                <div class="rcard reveal d3">
+                    <div class="rlab">RAs off an even split</div>
+                    <div class="rnum"><b>0</b><span>vs 3 of 6 by hand</span></div>
+                    <div class="rbars"><div><i class="opt" style="--w:0%"></i></div><div><i class="hand" style="--w:50%"></i></div></div>
+                </div>
+                <div class="rcard reveal d4">
+                    <div class="rlab">Weekend gap, most vs fewest</div>
+                    <div class="rnum"><b>0</b><span>nights vs 2 by hand</span></div>
+                    <div class="rbars"><div><i class="opt" style="--w:0%"></i></div><div><i class="hand" style="--w:100%"></i></div></div>
+                </div>
+                <div class="rcard reveal d5">
+                    <div class="rlab">Nights covered · rules broken</div>
+                    <div class="rnum"><b>All · 0</b><span>for both</span></div>
+                    <div class="rnote">The GRD's schedule was valid. The difference is fairness.</div>
+                </div>
+            </div>
+        </div>
+        <div class="res-foot reveal d6">
+            <b>Caveat</b>
+            <span>The real exact RA availability is unknown. This shows fairest possible split.</span>
+        </div>
+    </div>
+</section>
+
+<!-- =====================================================
+     SLIDE 9 — IMPACT & NEXT STEPS            ~0:25 Colin
+     ===================================================== -->
+<section class="slide grid-bg" data-time="25" data-speaker="Colin"
+  data-notes="So the impact: an hour of puzzle becomes a minute of review, saving GRDs 80 to 160 hours a year. Next, we want to try it with real RAs, warn GRDs about uneven months, roll it out to all 15 staffs, and let RAs request swaps.">
+    <div class="chrome"><div class="mark">RA Duty Scheduler</div><div>09 / 10</div></div>
+    <div class="content">
+        <div class="kicker reveal">07 · Impact</div>
+        <h2 class="reveal d1">From an hour of work<br>to a <em>minute of review.</em></h2>
+        <div class="impact-grid">
+            <div>
+                <div class="big-hours reveal d2">80–160<small>hours saved for GRDs each year</small></div>
+                <p class="impact-copy reveal d3">Every schedule follows the rules, stays fair over time, and comes with a plain-English summary.</p>
+            </div>
+            <div>
+                <div class="mini-head reveal d3">What's next</div>
+                <ul class="next-list">
+                    <li class="reveal d3"><div>Try it with Good Counsel's real RAs<span>so far we've only used made-up availability</span></div></li>
+                    <li class="reveal d4"><div>Warn the GRD about uneven months<span>before they publish</span></div></li>
+                    <li class="reveal d5"><div>Roll out to all 15 staffs<span>they're already set up in the app</span></div></li>
+                    <li class="reveal d6"><div>Let RAs request swaps</div></li>
+                </ul>
+            </div>
+        </div>
+        <div class="stack reveal d7">
+            <span class="lab">Built with</span>
+            <span>Python</span><span>OR-Tools</span><span>Shiny</span><span>Supabase</span><span>Groq + LangChain</span><span>Posit Connect Cloud</span><span>GitHub Actions</span><span>pytest</span><span>Claude Code</span>
+        </div>
+    </div>
+</section>
+
+<!-- =====================================================
+     SLIDE 10 — THANK YOU                     ~0:10 Colin
+     ===================================================== -->
+<section class="slide close-slide" data-time="10" data-speaker="Colin"
+  data-notes="The app is live, and you can try it with the demo sign-in on the first page. Thank you. We're happy to take questions.">
+    <div class="photo"></div><div class="tint"></div>
+    <div class="stripe reveal-stripe"></div>
+    <div class="close-block">
+        <div class="kicker reveal">Try it live</div>
+        <h1 class="reveal d1">Thank<br><span>you.</span></h1>
+        <div class="links reveal d3">
+            <div><span class="l">App</span><span class="u">jkarst-vu-duty-scheduling-app.share.connect.posit.cloud</span></div>
+            <div><span class="l">Code</span><span class="u">github.com/xMrMoose/VU-duty-scheduling-app</span></div>
+        </div>
+    </div>
+    <div class="close-team reveal d5">Colin Hofmeister<b>/</b>Jonah Karst<b>/</b>Carl Soderman</div>
+</section>
+
+</main>
+</div>
+
+<script>
+/* ===========================================
+   SLIDE PRESENTATION CONTROLLER
+   Stage scaling, keyboard / wheel / touch nav,
+   video control, presenter notes and timer.
+   =========================================== */
+class SlidePresentation {
+    constructor() {
+        this.slides = [...document.querySelectorAll('.slide')];
+        this.stage = document.getElementById('deckStage');
+        this.video = document.getElementById('demoVideo');
+        this.videoSlide = document.getElementById('videoSlide');
+        this.current = 0;
+        this.timerStart = null; this.timerPaused = 0; this.timerRunning = false;
+        this.setupStageScale();
+        this.setupKeyboardNav();
+        this.setupWheelNav();
+        this.setupTouchNav();
+        this.setupVideo();
+        this.setupTimer();
+        const fromHash = parseInt(location.hash.slice(1), 10);
+        this.showSlide(Number.isFinite(fromHash) ? fromHash - 1 : 0);
+        setTimeout(() => document.getElementById('help').classList.add('hide'), 6000);
+    }
+
+    /* --- Uniformly scale the 1920×1080 stage into the window --- */
+    setupStageScale() {
+        const scale = () => {
+            const f = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+            const x = (window.innerWidth - 1920 * f) / 2, y = (window.innerHeight - 1080 * f) / 2;
+            this.stage.style.transform = `translate(${x}px, ${y}px) scale(${f})`;
+        };
+        scale(); window.addEventListener('resize', scale);
+    }
+
+    onVideoSlide() { return this.slides[this.current] === this.videoSlide; }
+
+    setupKeyboardNav() {
+        document.addEventListener('keydown', (e) => {
+            if (document.body.classList.contains('editing') && e.target.isContentEditable) return;
+            const k = e.key;
+            if ((k === ' ' || k === 'k' || k === 'K') && this.onVideoSlide()) { e.preventDefault(); this.toggleVideo(); return; }
+            if ((k === 'j' || k === 'J' || k === 'l' || k === 'L') && this.onVideoSlide()) { e.preventDefault(); this.skipVideo(/[jJ]/.test(k) ? -10 : 10); return; }
+            if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); this.startTimerIfNeeded(); this.showSlide(this.current + 1); }
+            else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); this.showSlide(this.current - 1); }
+            else if (k === 'Home') this.showSlide(0);
+            else if (k === 'End') this.showSlide(this.slides.length - 1);
+            else if (k === 'n' || k === 'N') document.getElementById('notes').classList.toggle('show');
+            else if (k === 't' || k === 'T') this.toggleTimer();
+            else if (k === 'r' || k === 'R') this.resetTimer();
+            else if (k === 'f' || k === 'F') this.toggleFullscreen();
+            else if (k === '?') document.getElementById('help').classList.toggle('hide');
+        });
+    }
+
+    setupWheelNav() {
+        let lock = false;
+        window.addEventListener('wheel', (e) => {
+            if (lock || Math.abs(e.deltaY) < 30 || document.body.classList.contains('editing') || this.onVideoSlide()) return;
+            lock = true; setTimeout(() => lock = false, 900);
+            this.showSlide(this.current + (e.deltaY > 0 ? 1 : -1));
+        }, { passive: true });
+    }
+
+    setupTouchNav() {
+        let sx = 0, sy = 0;
+        window.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+        window.addEventListener('touchend', (e) => {
+            const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+            if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) this.showSlide(this.current + (dx < 0 ? 1 : -1));
+        }, { passive: true });
+    }
+
+    /* --- Demo video: plays when its slide opens, pauses when you leave --- */
+    setupVideo() {
+        const v = this.video, slide = this.videoSlide;
+        const $ = (id) => document.getElementById(id);
+        const btn = $('vbtn'), track = $('vtrack'), fill = $('vfill'), buf = $('vbuf'), knob = $('vknob'), tip = $('vtip');
+        const pct = (t) => (v.duration ? Math.min(100, Math.max(0, t / v.duration * 100)) : 0);
+
+        // Keep the bar, knob and clock in sync with the video
+        const paint = () => {
+            const p = pct(v.currentTime) + '%';
+            fill.style.width = p; knob.style.left = p;
+            $('vcur').textContent = this.fmt(v.currentTime);
+            if (v.buffered.length) buf.style.width = pct(v.buffered.end(v.buffered.length - 1)) + '%';
+        };
+        v.addEventListener('timeupdate', paint);
+        v.addEventListener('progress', paint);
+        v.addEventListener('loadedmetadata', () => { $('vdur').textContent = this.fmt(v.duration); paint(); });
+
+        // Play / pause state
+        v.addEventListener('play', () => { slide.classList.remove('paused'); btn.classList.add('playing'); this.wakeControls(); });
+        v.addEventListener('pause', () => { slide.classList.add('paused'); slide.classList.remove('idle'); btn.classList.remove('playing'); });
+        v.addEventListener('click', () => this.toggleVideo());
+        $('vplay').addEventListener('click', () => this.toggleVideo());
+        btn.addEventListener('click', (e) => { e.stopPropagation(); this.toggleVideo(); });
+        slide.classList.add('paused');
+
+        // Scrubbing: click or drag anywhere on the bar
+        const fracAt = (e) => { const r = track.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+        const seek = (e) => { if (v.duration) { v.currentTime = fracAt(e) * v.duration; paint(); } };
+        track.addEventListener('pointerdown', (e) => { e.preventDefault(); track.setPointerCapture(e.pointerId); track.classList.add('drag'); seek(e); });
+        track.addEventListener('pointermove', (e) => {
+            const f = fracAt(e);
+            tip.style.left = (f * 100) + '%';
+            tip.textContent = this.fmt(f * (v.duration || 0));
+            if (track.classList.contains('drag')) seek(e);
+        });
+        const end = (e) => { track.classList.remove('drag'); try { track.releasePointerCapture(e.pointerId); } catch (_) {} };
+        track.addEventListener('pointerup', end);
+        track.addEventListener('pointercancel', end);
+
+        // Controls fade out while playing; any mouse move brings them back
+        slide.addEventListener('mousemove', () => this.wakeControls());
+        $('vctrl').addEventListener('mouseenter', () => { clearTimeout(this.idleT); slide.classList.remove('idle'); });
+        $('vctrl').addEventListener('mouseleave', () => this.wakeControls());
+    }
+    wakeControls() {
+        const slide = this.videoSlide;
+        slide.classList.remove('idle');
+        clearTimeout(this.idleT);
+        this.idleT = setTimeout(() => {
+            if (!this.video.paused && !document.getElementById('vtrack').classList.contains('drag')) slide.classList.add('idle');
+        }, 2500);
+    }
+    skipVideo(sec) {
+        const v = this.video;
+        v.currentTime = Math.min(v.duration || 0, Math.max(0, v.currentTime + sec));
+        this.wakeControls();
+    }
+    toggleVideo() {
+        const v = this.video;
+        if (v.paused) { if (v.ended) v.currentTime = 0; v.play().catch(() => this.videoSlide.classList.add('paused')); }
+        else v.pause();
+    }
+
+    showSlide(i) {
+        const prev = this.current;
+        this.current = Math.max(0, Math.min(i, this.slides.length - 1));
+        this.slides.forEach((s, n) => { s.classList.toggle('active', n === this.current); s.classList.toggle('visible', n === this.current); });
+        if (this.onVideoSlide()) {
+            if (this.video.ended) this.video.currentTime = 0;
+            this.video.play().catch(() => this.videoSlide.classList.add('paused'));
+        } else if (!this.video.paused) this.video.pause();
+        document.getElementById('progress').style.width = ((this.current + 1) / this.slides.length * 100) + '%';
+        history.replaceState(null, '', '#' + (this.current + 1));
+        this.renderNotes();
+        if (prev !== this.current) this.updatePace();
+    }
+
+    /* --- Presenter notes (N): speaker, target time, script --- */
+    renderNotes() {
+        const s = this.slides[this.current];
+        const t = +s.dataset.time || 0;
+        const planEnd = this.slides.slice(0, this.current + 1).reduce((a, x) => a + (+x.dataset.time || 0), 0);
+        document.getElementById('notes').innerHTML =
+            `<div class="meta">Slide ${this.current + 1} / ${this.slides.length} · ${s.dataset.speaker || ''} · ~${this.fmt(t)} · finish by ${this.fmt(planEnd)}</div>${s.dataset.notes || ''}`;
+    }
+
+    /* --- 8-minute timer (T toggles, R resets). Starts on first advance. --- */
+    setupTimer() { setInterval(() => this.updatePace(), 500); }
+    fmt(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+    elapsed() { return this.timerRunning ? (Date.now() - this.timerStart) / 1000 : this.timerPaused; }
+    startTimerIfNeeded() { if (!this.timerRunning && this.timerPaused === 0) { this.timerStart = Date.now(); this.timerRunning = true; } }
+    toggleTimer() {
+        const el = document.getElementById('timer');
+        if (!el.classList.contains('show')) { el.classList.add('show'); this.startTimerIfNeeded(); }
+        else el.classList.remove('show');
+    }
+    resetTimer() { this.timerRunning = false; this.timerPaused = 0; this.updatePace(); }
+    updatePace() {
+        const e = this.elapsed();
+        document.getElementById('elapsed').textContent = this.fmt(e);
+        const planStart = this.slides.slice(0, this.current).reduce((a, x) => a + (+x.dataset.time || 0), 0);
+        const planEnd = planStart + (+this.slides[this.current].dataset.time || 0);
+        const pace = document.getElementById('pace');
+        if (!this.timerRunning && e === 0) { pace.textContent = ''; return; }
+        if (e > planEnd) { pace.textContent = '+' + this.fmt(e - planEnd) + ' behind'; pace.className = 'pace behind'; }
+        else { pace.textContent = 'on pace'; pace.className = 'pace ahead'; }
+    }
+
+    toggleFullscreen() {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+        else document.exitFullscreen?.();
+    }
+}
+
+/* ===========================================
+   RANGE CHARTS — fewest to most nights per RA
+   Source: Final Report §6.7, Table 6.3 (real Nov 2026 calendar).
+   Only min/max per method are published, so we plot ranges.
+   =========================================== */
+function drawRange(id, even, rows) {
+    const svg = document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+    const L = 300, R = 960, top = 34, max = 5;
+    const x = (v) => L + v / max * (R - L);
+    const el = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); svg.appendChild(n); return n; };
+    const bottom = top + rows.length * 56;
+    for (let v = 0; v <= max; v++) {
+        el('line', { x1: x(v), x2: x(v), y1: top, y2: bottom, stroke: 'rgba(244,246,250,0.09)', 'stroke-width': 1 });
+        el('text', { x: x(v), y: bottom + 26, 'text-anchor': 'middle' }).textContent = v;
+    }
+    // even split marker
+    el('line', { x1: x(even), x2: x(even), y1: top - 10, y2: bottom, stroke: 'rgba(244,246,250,0.55)', 'stroke-width': 2, 'stroke-dasharray': '6 6' });
+    el('text', { x: x(even), y: top - 16, 'text-anchor': 'middle', class: 'even' }).textContent = 'EVEN SPLIT ' + even;
+    rows.forEach((r, i) => {
+        const y = top + 28 + i * 56;
+        el('text', { x: 0, y: y + 8, class: 'row' }).textContent = r.name;
+        if (r.min < r.max) el('line', { x1: x(r.min), x2: x(r.max), y1: y, y2: y, stroke: r.color, 'stroke-width': 12, 'stroke-linecap': 'round', class: 'fade' });
+        [r.min, r.max].forEach(v => el('circle', { cx: x(v), cy: y, r: 11, fill: r.color, stroke: 'var(--navy-900)', 'stroke-width': 3, class: 'fade' }));
+        el('text', { x: x(r.max) + 26, y: y + 7, class: 'val fade' }).textContent = r.label;
+    });
+}
+function drawRanges() {
+    const hand = { name: "GRD's real schedule", color: 'var(--c-hand)' };
+    const app  = { name: 'Our app, same month', color: 'var(--c-opt)' };
+    drawRange('rngWeekend', 2,    [{ ...hand, min: 1, max: 3, label: '1 to 3' }, { ...app, min: 2, max: 2, label: '2 each' }]);
+    drawRange('rngWeekday', 2.83, [{ ...hand, min: 2, max: 4, label: '2 to 4' }, { ...app, min: 2, max: 3, label: '2 to 3' }]);
+}
+
+/* ===========================================
+   DIEGO HIGHLIGHT — positions the gold box over
+   Diego's row in the fairness screenshot
+   (row centre ≈ 247px of the 460px-tall crop)
+   =========================================== */
+function placeDiego() {
+    const img = document.querySelector('.fair-wrap img'), hl = document.getElementById('diegoHL');
+    const set = () => {
+        const s = img.clientHeight / 460;           // crop is 1462×460
+        const barH = 34;
+        hl.style.top = (barH + (247 - 22) * s) + 'px';
+        hl.style.height = (44 * s) + 'px';
+    };
+    if (img.complete) set(); else img.addEventListener('load', set);
+}
+
+/* ===========================================
+   INLINE EDITOR — E toggles; edits autosave to
+   this browser (localStorage); RESET discards them
+   =========================================== */
+class InlineEditor {
+    constructor() {
+        this.isActive = false;
+        this.key = 'ra-duty-deck-edits-v2';
+        this.nodes = [...document.querySelectorAll('.deck-stage h1, .deck-stage h2, .deck-stage h3, .deck-stage p, .deck-stage .kicker, .deck-stage .lbl, .deck-stage .rule span:last-child, .deck-stage .kicker-line, .deck-stage .name, .deck-stage .pnode .h, .deck-stage .pnode .s, .deck-stage .next-list li > div, .deck-stage .pull, .deck-stage .fstat .t, .deck-stage .caption')];
+        this.restore();
+        const toggle = document.getElementById('editToggle'), hot = document.getElementById('editHotzone');
+        let hideT = null;
+        const show = () => { clearTimeout(hideT); toggle.classList.add('show'); };
+        const hide = () => { hideT = setTimeout(() => { if (!this.isActive) toggle.classList.remove('show'); }, 400); };
+        hot.addEventListener('mouseenter', show); hot.addEventListener('mouseleave', hide);
+        toggle.addEventListener('mouseenter', show); toggle.addEventListener('mouseleave', hide);
+        hot.addEventListener('click', () => this.toggle()); toggle.addEventListener('click', () => this.toggle());
+        document.getElementById('editReset').addEventListener('click', () => { try { localStorage.removeItem(this.key); } catch (e) {} location.reload(); });
+        document.addEventListener('keydown', (e) => {
+            if ((e.key === 'e' || e.key === 'E') && !e.target.isContentEditable) this.toggle();
+            if (e.key === 'Escape' && this.isActive) this.toggle();
+        });
+        document.addEventListener('input', () => this.save());
+    }
+    toggle() {
+        this.isActive = !this.isActive;
+        document.body.classList.toggle('editing', this.isActive);
+        document.getElementById('editToggle').classList.toggle('active', this.isActive);
+        document.getElementById('editToggle').textContent = this.isActive ? 'DONE (E)' : 'EDIT';
+        this.nodes.forEach(n => n.setAttribute('contenteditable', this.isActive ? 'true' : 'false'));
+    }
+    save() { try { localStorage.setItem(this.key, JSON.stringify(this.nodes.map(n => n.innerHTML))); } catch (e) {} }
+    restore() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(this.key) || 'null');
+            if (Array.isArray(saved) && saved.length === this.nodes.length) saved.forEach((h, i) => { this.nodes[i].innerHTML = h; });
+        } catch (e) {}
+    }
+}
+
+drawRanges();
+placeDiego();
+window.deck = new SlidePresentation();
+window.editor = new InlineEditor();
+</script>
+</body>
+</html>
