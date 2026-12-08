@@ -24,3 +24,6 @@ Thumbs.db
 
 # Word/Office lock files
 ~$*
+
+# Demo screen recordings: kept local while they are edited, uploaded later
+Demo Recordings/
