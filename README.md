@@ -13,6 +13,39 @@ MGT 4170 final project.
 Live app: https://jkarst-vu-duty-scheduling-app.share.connect.posit.cloud/ . Sign in with the demo GRD or demo RA
 in [docs/demo_accounts.md](docs/demo_accounts.md) (made-up RAs only).
 
+### Run it on your own computer (local demo mode, no account needed)
+
+Needs Python 3.11 to 3.13 and git.
+
+1. Get the code:
+   ```
+   git clone https://github.com/xMrMoose/VU-duty-scheduling-app.git
+   cd VU-duty-scheduling-app
+   ```
+2. Make a virtual environment and install the packages:
+   ```
+   python -m venv .venv
+   .venv\Scripts\activate          # Windows
+   source .venv/bin/activate       # macOS or Linux
+   pip install -r requirements.txt
+   ```
+3. Start the app, then open http://localhost:8765 in a browser:
+   ```
+   shiny run app.py --port 8765
+   ```
+4. On the sign-in page, under "Local demo mode", click **Demo GRD**, **Demo RA (Ana)** or **Demo admin**. No email
+   or password is needed. Sign out to switch roles.
+   - **Demo RA (Ana):** mark nights Preferred, Available or Unavailable and submit, then see the published calendar.
+   - **Demo GRD:** on Build schedule, pick an area, staff and month on the left, click **Run optimization**, then **Publish**. The
+     Fairness so far tab holds the starting point (nights each RA served before the month); Team setup holds the
+     roster and invite links.
+   - **Demo admin:** makes GRD invite links and manages GRD and RA accounts across staffs.
+
+Local demo mode starts on its own when there is no `.env` file with database or Supabase settings, which a fresh
+clone never has. Everything is kept in memory with made-up RAs and is lost when the app stops. The one feature that
+doesn't work is **Write AI summary**, which needs a Groq key: put `GROQ_API_KEY=...` in a `.env` file in this
+folder to turn it on (that key alone keeps demo mode on).
+
 ## Layout
 
 ```
