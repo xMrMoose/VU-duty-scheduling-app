@@ -179,14 +179,13 @@ class PostgresStore(BaseStore):
     def _load_start(self, team_id, ym):
         with self.pool.connection() as conn:
             rows = conn.execute(self._q(
-                "select r.name, c.weekday, c.weekend, c.sem_weekday, c.sem_weekend, c.fair_weekday, c.fair_weekend "
+                "select r.name, c.weekday, c.weekend, c.sem_weekday, c.sem_weekend "
                 "from {s}.starting_counts c join {s}.ras r on r.id = c.ra_id "
                 "where c.team_id = %s and c.ym = %s and r.active order by r.id"), (team_id, ym)).fetchall()
         out = {}
-        for name, wd, we, swd, swe, fwd, fwe in rows:
+        for name, wd, we, swd, swe in rows:
             out[name] = {"weekday": wd, "weekend": we}
             out[name].update({k: v for k, v in (("sem_weekday", swd), ("sem_weekend", swe)) if v})
-            out[name].update({k: v for k, v in (("fair_weekday", fwd), ("fair_weekend", fwe)) if v is not None})
         return out
 
     def _save_start(self, team_id, ym, counts):
@@ -201,10 +200,10 @@ class PostgresStore(BaseStore):
             cur.execute(self._q("insert into {s}.months (team_id, ym) values (%s, %s) on conflict do nothing"),
                         (team_id, ym))
             cur.executemany(self._q(
-                "insert into {s}.starting_counts (team_id, ym, ra_id, weekday, weekend, sem_weekday, sem_weekend, "
-                "fair_weekday, fair_weekend) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)"),
-                [(team_id, ym, ids[r], c["weekday"], c["weekend"], c.get("sem_weekday", 0), c.get("sem_weekend", 0),
-                  c.get("fair_weekday"), c.get("fair_weekend")) for r, c in counts.items()])
+                "insert into {s}.starting_counts (team_id, ym, ra_id, weekday, weekend, sem_weekday, sem_weekend) "
+                "values (%s, %s, %s, %s, %s, %s, %s)"),
+                [(team_id, ym, ids[r], c["weekday"], c["weekend"], c.get("sem_weekday", 0), c.get("sem_weekend", 0))
+                 for r, c in counts.items()])
 
     # ---- published months --------------------------------------------------------------------------------------
     def _assignments_and_balances(self, conn, team_id, ym, roster_ids):
@@ -336,9 +335,9 @@ class PostgresStore(BaseStore):
                                          "returning id"), (team_id, new, old_id)).fetchone()[0]
             cur.execute(self._q("update {s}.ras set active = false, color = null where id = %s"), (old_id,))
             cur.execute(self._q(
-                "insert into {s}.starting_counts (team_id, ym, ra_id, weekday, weekend, sem_weekday, sem_weekend, "
-                "fair_weekday, fair_weekend) select team_id, ym, %s, weekday, weekend, sem_weekday, sem_weekend, "
-                "fair_weekday, fair_weekend from {s}.starting_counts where ra_id = %s"), (new_id, old_id))
+                "insert into {s}.starting_counts (team_id, ym, ra_id, weekday, weekend, sem_weekday, sem_weekend) "
+                "select team_id, ym, %s, weekday, weekend, sem_weekday, sem_weekend from {s}.starting_counts "
+                "where ra_id = %s"), (new_id, old_id))
 
     def _load_successions(self, team_id):
         with self.pool.connection() as conn:

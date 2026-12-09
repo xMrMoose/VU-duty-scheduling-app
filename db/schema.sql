@@ -202,8 +202,8 @@ begin
             check (sem_weekday between 0 and weekday and sem_weekend between 0 and weekend);
     end if;
 end $$;
--- An RA's current balance as the GRD set it: the nights counted for fairness, when that isn't the nights they worked
--- (for example an RA new this semester, counted at the staff average so they start even). Null: the nights worked.
+-- No longer used: the app once let the GRD set a separate "current balance" for fairness. It now uses only the nights
+-- entered above. The columns stay so databases that already have them need no migration; the app leaves them null.
 alter table starting_counts add column if not exists fair_weekday int;
 alter table starting_counts add column if not exists fair_weekend int;
 do $$

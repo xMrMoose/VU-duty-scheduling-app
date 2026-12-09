@@ -29,8 +29,7 @@ from scheduler.explain import build_facts, write_note
 from scheduler.ledger import check_rules
 from scheduler.model import AVAILABLE, PREFERRED, UNAVAILABLE, LockConflict, category
 from stores import CAMPUS, DEMO_STAFF_SIZE, DEMO_TEAM, EXTRA_WEEKEND, MONTHS, make_store, month_label
-from stores.base import (FAIR_KEYS, START, academic_year, current_counts, fmt_time, prev_ym, semester_of,
-                         start_balances)
+from stores.base import START, academic_year, fmt_time, prev_ym, semester_of, start_balances
 from ui_helpers import CSS, DAY_NAMES, POLISH_CSS, availability_html, calendar_html, ra_colors, tick
 
 STORE = make_store()
@@ -1322,17 +1321,11 @@ def server(input, output, session):
             *(ui.tags.td(ui.input_numeric(sc_id(f"{g}_{c}", r), None, prefill(g, r, c), min=0, max=500, step=1,
                                           width="90px"), class_="gs" if c == "weekday" else None)
               for g, _ in groups for c in ("weekday", "weekend")),
-            # the current balance, only when it isn't the nights worked; blank means the nights worked
-            *(ui.tags.td(ui.input_numeric(sc_id(f"fair_{c}", r), None, saved.get(r, {}).get(FAIR_KEYS[c]),
-                                          min=0, max=500, step=1, width="90px"),
-                         class_="gs" if c == "weekday" else None)
-              for c in ("weekday", "weekend")),
         ) for r in roster]
         head = [ui.tags.tr(ui.tags.th("RA", rowspan="2"),
-                           *(ui.tags.th(label, colspan="2", class_="gs") for _, label in groups),
-                           ui.tags.th("Current balance (optional)", colspan="2", class_="gs"), class_="grp"),
+                           *(ui.tags.th(label, colspan="2", class_="gs") for _, label in groups), class_="grp"),
                 ui.tags.tr(*(ui.tags.th(c, class_="gs" if c == "Weekday" else None)
-                             for _ in [*groups, None] for c in ("Weekday", "Weekend")))]
+                             for _ in groups for c in ("Weekday", "Weekend")))]
         published_note = (ui.div(f"{month_label(ym)} is already published. A change here is used the next time you "
                                  f"run it; publish it again to update it.", class_="alert alert-warning py-2")
                           if STORE.published(t, ym) else None)
@@ -1340,10 +1333,9 @@ def server(input, output, session):
             ui.p(src),
             ui.p(ui.tags.small("Weekend nights are Friday and Saturday nights (plus any the hall calendar adds). Each "
                                "RA starts the month at their nights minus the staff average, so an RA with more "
-                               "nights than average gets fewer this month. An RA's current balance is the nights "
-                               "counted for fairness: leave it blank to use the nights they worked, or set it, for "
-                               "example to the staff average for an RA new this semester so they start even. The "
-                               "to-date totals always show the nights really worked."), class_="text-muted"),
+                               "nights than average gets fewer this month. For an RA new to the staff, enter about "
+                               "the staff average so they start even instead of getting extra nights to catch up."),
+                 class_="text-muted"),
             published_note,
             ui.tags.table(ui.tags.thead(*head), ui.tags.tbody(*rows),
                           class_="table table-sm roster fair start-table w-auto"),
@@ -1371,12 +1363,6 @@ def server(input, output, session):
                         row[f"sem_{c}"] = int(v)
             if row["weekday"] > 500 or row["weekend"] > 500:
                 return f"{r}: at most 500 nights of each kind in all"
-            for c in ("weekday", "weekend"):
-                v = input[sc_id(f"fair_{c}", r)]()
-                if v is not None:                 # blank: the nights worked
-                    if v != int(v) or not 0 <= v <= 500:
-                        return f"{r}: a {c} current balance must be a whole number from 0 to 500"
-                    row[FAIR_KEYS[c]] = int(v)
             counts[r] = row
         return counts
 
@@ -1393,17 +1379,14 @@ def server(input, output, session):
             # Nothing saved and the form still shows the running totals: the month uses carry-forward, so show the
             # balances the optimizer really starts from, not what saving these totals would give.
             year = STORE.nights_to_date(t, ym)["year"]
-            untouched = all(not any(k in x for k in FAIR_KEYS.values())
-                            and all(x[c] == year.get(r, {}).get(c, 0) for c in ("weekday", "weekend"))
-                            for r, x in counts.items())
+            untouched = all(x[c] == year.get(r, {}).get(c, 0) for r, x in counts.items() for c in ("weekday", "weekend"))
             if untouched:
                 return carried_preview(t, ym, counts)
-        current = current_counts(counts)
-        bal = start_balances(counts)
+        current = {r: {c: x[c] for c in ("weekday", "weekend")} for r, x in counts.items()}
+        bal = start_balances(current)
 
         def now(r, c):
-            mark = ui.span(" set", class_="text-muted") if FAIR_KEYS[c] in counts[r] else None
-            return ui.tags.td(current[r][c], mark, class_="num gs" if c == "weekday" else "num")
+            return ui.tags.td(current[r][c], class_="num gs" if c == "weekday" else "num")
 
         def catch_up(r, c):
             return ui.tags.td(f"{bal[r, c]:+.2f}".replace("-", "−"), class_="num gs" if c == "weekday" else "num")
@@ -1414,10 +1397,9 @@ def server(input, output, session):
                 for r in counts]
         avg = {c: sum(x[c] for x in current.values()) / len(current) for c in ("weekday", "weekend")}
         pair = (ui.tags.th("Weekday", class_="num gs"), ui.tags.th("Weekend", class_="num"))
-        # An RA with no nights and no current balance counts as having worked nothing, which is usually a new RA
-        # someone forgot to set: the optimizer would give them extra nights to catch up with the whole staff.
-        zero = [r for r, x in counts.items()
-                if not any(x[c] for c in ("weekday", "weekend")) and not any(k in x for k in FAIR_KEYS.values())]
+        # An RA with no nights counts as having worked nothing, which is usually a new RA left at 0: the optimizer
+        # would give them extra nights to catch up with the whole staff.
+        zero = [r for r, x in current.items() if not any(x.values())]
         others = [x for r, x in current.items() if r not in zero]
         warn = None
         if zero and others and any(avg.values()):
@@ -1425,25 +1407,24 @@ def server(input, output, session):
                 return f"{bal[r, c]:+.2f}".replace("-", "−")
             rest = {c: round(sum(x[c] for x in others) / len(others)) for c in ("weekday", "weekend")}
             warn = ui.div(
-                ui.strong(f"{', '.join(zero)} {'has' if len(zero) == 1 else 'have'} 0 nights and no current "
-                          "balance."),
+                ui.strong(f"{', '.join(zero)} {'has' if len(zero) == 1 else 'have'} 0 nights."),
                 " Saved like this, they count as having worked nothing this year: "
                 + "; ".join(f"{r} would start at {b(r, 'weekday')} weekday and {b(r, 'weekend')} weekend"
                             for r in zero)
-                + ", and the optimizer would give them extra nights to catch up. If they're new, set their current "
-                f"balance to about the rest of the staff's average ({rest['weekday']} weekday, {rest['weekend']} "
-                "weekend) so they start even.",
+                + ", and the optimizer would give them extra nights to catch up. If they're new, enter about the "
+                f"rest of the staff's average ({rest['weekday']} weekday, {rest['weekend']} weekend) so they start "
+                "even.",
                 class_="alert alert-warning py-2 mt-3")
         return ui.div(
             warn,
             ui.h6("Balances these numbers give", class_="mt-3"),
             ui.p(ui.tags.small(f"Staff average: {avg['weekday']:.2f} weekday and {avg['weekend']:.2f} weekend nights. "
-                               "Catch-up balance = current balance minus the staff average: +1.00 means one night more "
+                               "Catch-up balance = nights so far minus the staff average: +1.00 means one night more "
                                "than average, so that RA gets fewer this month."), class_="text-muted"),
             ui.tags.table(
                 ui.tags.thead(
                     ui.tags.tr(ui.tags.th("RA", rowspan="2"),
-                               ui.tags.th("Current balance", colspan="2", class_="num gs"),
+                               ui.tags.th("Nights so far", colspan="2", class_="num gs"),
                                ui.tags.th("Catch-up balance", colspan="2", class_="num gs"), class_="grp"),
                     ui.tags.tr(*pair, *pair)),
                 ui.tags.tbody(*rows), class_="table table-sm roster fair w-auto"),
@@ -1476,8 +1457,8 @@ def server(input, output, session):
         return ui.div(
             ui.h6(f"Balances {month_label(ym)} starts from", class_="mt-3"),
             ui.p(ui.tags.small(src + " Saving a starting point above replaces them: each RA would then start at "
-                               "their current balance minus the staff average, so an RA who joined partway needs a "
-                               "current balance near the average."), class_="text-muted"),
+                               "their nights minus the staff average, so an RA who joined partway should be entered "
+                               "near the average."), class_="text-muted"),
             ui.tags.table(
                 ui.tags.thead(
                     ui.tags.tr(ui.tags.th("RA", rowspan="2"),

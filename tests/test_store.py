@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scheduler.model import AVAILABLE, CATEGORIES, PREFERRED, UNAVAILABLE, category  # noqa: E402
 from stores import MemoryStore, database_url  # noqa: E402
-from stores.base import EXTRA_WEEKEND, START, academic_year, semester_of, ym_dates  # noqa: E402
+from stores.base import EXTRA_WEEKEND, START, academic_year, semester_of, start_balances, ym_dates  # noqa: E402
 
 DEMO = "demo-hall"                 # Demo Hall Staff, the made-up staff the demo accounts use
 DB_URL = database_url()
@@ -462,28 +462,43 @@ def test_starting_point_split_by_semester(store):
             store.set_start_counts(gc, "2027-03", bad)
 
 
-def test_current_balance_set_for_a_new_ra(store):
+def test_a_new_ra_entered_at_the_staff_average_starts_even(store):
     gc = store.team(DEMO)
     roster = store.roster(gc)
     new = roster[-1]
+    # New this semester: the GRD enters the staff's 12 and 8 nights for them too, so everyone starts even.
     counts = {r: {"weekday": 12, "weekend": 8} for r in roster}
-    # New this semester: worked 0 nights, counted for fairness at the staff's 12 and 8 so they start even.
-    counts[new] = {"weekday": 0, "weekend": 0, "fair_weekday": 12, "fair_weekend": 8}
     store.set_start_counts(gc, "2027-01", counts)
     again = reopen(store)
     assert again.start_counts(gc, "2027-01") == counts
     inp, carried = again.month_input(gc, "2027-01")
     assert carried == START
     assert all(inp.prior_balance.get((r, c), 0) == 0 for r in roster for c in CATEGORIES)     # everyone even
-    assert new not in again.nights_to_date(gc, "2027-01")["year"]          # their totals show the nights they worked
-    # Counted at 6 weekday nights instead: 6 below the staff, so they catch up.
-    counts[new]["fair_weekday"] = 6
+    # Entered at 6 weekday nights instead: 6 below the staff, so they catch up.
+    counts[new] = {"weekday": 6, "weekend": 8}
     store.set_start_counts(gc, "2027-01", counts)
     inp, _ = store.month_input(gc, "2027-01")
     assert inp.prior_balance[new, "weekday"] < 0 < inp.prior_balance[roster[0], "weekday"]
-    for bad in (501, -1, True, "0", 1.5):
-        with pytest.raises(ValueError):
-            store.set_start_counts(gc, "2027-02", {new: {"weekday": 0, "weekend": 0, "fair_weekday": bad}})
+    # The separate "current balance" is gone: the nights entered are the only numbers fairness uses.
+    with pytest.raises(ValueError):
+        store.set_start_counts(gc, "2027-02", {new: {"weekday": 0, "weekend": 0, "fair_weekday": 12}})
+
+
+def test_february_carries_forward_januarys_starting_point_plus_its_nights(store):
+    gc = store.team(DEMO)
+    roster = store.roster(gc)
+    fall = {r: {"weekday": 10 + i, "weekend": 6 + i % 2} for i, r in enumerate(roster)}
+    store.set_start_counts(gc, "2027-01", fall)
+    jan = store.run(gc, "2027-01")
+    store.publish(jan)
+    feb, carried = store.month_input(gc, "2027-02")
+    assert carried == "2027-01"
+    begin = start_balances(fall)
+    for r in roster:
+        for c in CATEGORIES:
+            worked = jan["ledger"][r]["count"][c]
+            assert feb.prior_balance[r, c] == pytest.approx(begin[r, c] + worked - jan["inp"].share(c), abs=1e-3)
+    assert store.nights_to_date(gc, "2027-02")["year"] == plus(fall, month_counts(store, gc, ["2027-01"]))
 
 
 def test_a_new_ra_takes_over_the_replaced_ras_balances_and_nights(store):

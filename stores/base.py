@@ -107,10 +107,8 @@ START = "start"     # carried_from value when the month started from balances th
 # can also hold the part of those nights already worked this semester (the rest is from the fall). Stored only when
 # not zero. In the fall the whole year so far is this semester, so the part isn't needed.
 SEM_KEYS = {"weekday": "sem_weekday", "weekend": "sem_weekend"}
-# An RA's current balance: the nights counted for fairness. It is the nights they worked, unless the GRD sets another
-# number (for example the staff average for an RA new this semester, so they start even). Stored only when set. The
-# to-date totals always show the nights really worked.
-FAIR_KEYS = {"weekday": "fair_weekday", "weekend": "fair_weekend"}
+# The nights the GRD enters are the only numbers fairness uses: for an RA new to the staff, the GRD enters about the
+# staff average so they start even.
 
 
 def start_semester_part(ym: str, counts: dict[str, int], c: str) -> int:
@@ -119,30 +117,22 @@ def start_semester_part(ym: str, counts: dict[str, int], c: str) -> int:
 
 
 def _clean_start(c: dict) -> dict:
-    """One RA's starting point as stored: the nights, the semester part only when not 0, the current balance only
-    when the GRD set one."""
+    """One RA's starting point as stored: the nights, and the semester part only when not 0."""
     out = {k: c[k] for k in CATEGORIES}
     out.update({k: c[k] for k in SEM_KEYS.values() if c.get(k)})
-    out.update({k: c[k] for k in FAIR_KEYS.values() if c.get(k) is not None})
     return out
 
 
 def start_balances(counts: dict[str, dict]) -> dict[tuple[str, str], float]:
-    """Catch-up balances from the current balances: each RA's nights counted for fairness (current_counts) minus the
-    staff average, per category. With the whole staff present all along, this equals nights worked minus fair share,
-    the same balance carry-forward keeps."""
-    current = current_counts(counts)
+    """Catch-up balances from a starting point: each RA's nights so far minus the staff average, per category. With
+    the whole staff present all along, this equals nights worked minus fair share, the same balance carry-forward
+    keeps."""
     out = {}
     for c in CATEGORIES:
-        avg = sum(x[c] for x in current.values()) / len(current)
-        for r, x in current.items():
+        avg = sum(x[c] for x in counts.values()) / len(counts)
+        for r, x in counts.items():
             out[r, c] = round(x[c] - avg, 4)
     return out
-
-
-def current_counts(counts: dict[str, dict]) -> dict[str, dict[str, int]]:
-    """Each RA's current balance: the nights counted for fairness, the ones the GRD set or else the nights worked."""
-    return {r: {c: x.get(FAIR_KEYS[c], x[c]) for c in CATEGORIES} for r, x in counts.items()}
 
 
 def balances_from_ledger(ras: list[str], ledger: dict) -> dict[tuple[str, str], float]:
@@ -480,12 +470,12 @@ class BaseStore:
                 raise ValueError(f"not on the {team['name']} roster: {', '.join(unknown)}")
             if not counts:
                 raise ValueError("enter nights for at least one RA")
-            keys = set(CATEGORIES) | set(SEM_KEYS.values()) | set(FAIR_KEYS.values())
+            keys = set(CATEGORIES) | set(SEM_KEYS.values())
             for r, c in counts.items():
                 given = {k: v for k, v in c.items() if v is not None}
                 if (not set(CATEGORIES) <= set(given) or set(given) - keys
                         or any(type(v) is not int or not 0 <= v <= 500 for v in given.values())):
-                    raise ValueError(f"{r}: nights and balances must be whole numbers from 0 to 500")
+                    raise ValueError(f"{r}: nights must be whole numbers from 0 to 500")
                 if any(c.get(SEM_KEYS[k], 0) > c[k] for k in CATEGORIES):
                     raise ValueError(f"{r}: nights this semester can't be more than nights this year")
             counts = {r: _clean_start(c) for r, c in counts.items()}
